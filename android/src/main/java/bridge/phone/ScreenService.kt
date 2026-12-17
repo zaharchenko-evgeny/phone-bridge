@@ -109,14 +109,19 @@ class ScreenService : AccessibilityService() {
                     break
                 }
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { result = "unavailable" }
-            catch (e: LinkageError) { result = "unavailable" }
+            catch (e: Exception) { debug(e); result = "unavailable" }
+            catch (e: LinkageError) { debug(e); result = "unavailable" }
             finally {
                 reset()
                 done(if (expired()) "expired" else result)
             }
         }
         return true
+    }
+
+    private fun debug(e: Throwable) {
+        if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0)
+            android.util.Log.d("BridgeLoop", "task failed: ${e.javaClass.simpleName} ${e.message?.take(120)}")
     }
 
     private fun reset() {
@@ -266,7 +271,20 @@ class ScreenService : AccessibilityService() {
         }
         // Node access stays on the main thread. The model runs off it inside Gemma and Nano.
         val report = progress
-        val result = driver.session { AgentLoop().run(task.request, port, driver) { report?.invoke(it) } }
+        // Debuggable builds trace each loop to logcat for on-device model comparisons. Release builds log nothing.
+        val trace = applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
+        val name = if (driver is LayaDriver) "laya" else "llm"
+        val started = SystemClock.elapsedRealtime()
+        val result = driver.session { AgentLoop().run(task.request, port, driver) { p ->
+            if (trace) when (p) {
+                is Progress.Acting -> android.util.Log.d("BridgeLoop", "$name ${p.turn}. ${LoopPrompts.describe(p.control)} at ${SystemClock.elapsedRealtime() - started} ms")
+                is Progress.Verdict -> android.util.Log.d("BridgeLoop", "$name check ${p.accepted}: ${p.answer.replace('\n', ' ')}")
+                else -> {}
+            }
+            report?.invoke(p)
+        } }
+        if (trace) android.util.Log.d("BridgeLoop", "$name ${result.outcome} (${result.reason}) actions=${result.steps.size} " +
+            "total=${SystemClock.elapsedRealtime() - started} ms" + ((driver as? LayaDriver)?.let { " calls=${it.calls} model=${it.millis} ms load=${Laya.loadMillis} ms" } ?: ""))
         val final = if (result.outcome == Outcome.DONE && current() == null)
             result.copy(outcome = Outcome.STOPPED, reason = "context lost") else result
         onLoopResult?.invoke(final)

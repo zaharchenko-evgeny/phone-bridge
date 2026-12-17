@@ -45,11 +45,15 @@ class Laya(context: Context) : LayaRuntime {
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
+    // Hashing 358 MB takes seconds, so a check is remembered for the same files (size and time) until they change.
     private fun prepare() {
-        if (!verified) {
+        val stamp = "$POLICY_SHA ${policy.lastModified()} ${vocabulary.lastModified()}"
+        val marker = File(dir, "verified")
+        if (!verified && runCatching { marker.readText() }.getOrNull() != stamp) {
             check(sha(policy) == POLICY_SHA && sha(vocabulary) == TOKENIZER_SHA) { "integrity" }
-            verified = true
+            marker.writeText(stamp)
         }
+        verified = true
         if (loaded == null) loaded = vocabulary.inputStream().use { LayaTokenizer(it) }
     }
 
@@ -57,12 +61,13 @@ class Laya(context: Context) : LayaRuntime {
         if (currentCoroutineContext()[Held] != null) return block()
         return lock.withLock {
             val session = withContext(Dispatchers.Default) {
+                val started = android.os.SystemClock.elapsedRealtime()
                 prepare()
                 OrtSession.SessionOptions().use { options ->
                     options.setIntraOpNumThreads(4)
                     options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
                     env.createSession(policy.absolutePath, options)
-                }
+                }.also { loadMillis = android.os.SystemClock.elapsedRealtime() - started }
             }
             session.use { withContext(Held(it)) { block() } }
         }
@@ -109,6 +114,8 @@ class Laya(context: Context) : LayaRuntime {
         private val env by lazy { OrtEnvironment.getEnvironment() }
         @Volatile private var loaded: LayaTokenizer? = null
         @Volatile private var verified = false
+        /** Time to verify, read the tokenizer and open the last session, for debug traces. */
+        @Volatile var loadMillis = 0L
         const val POLICY_SIZE = 348677898L
         const val POLICY_SHA = "4d853e2c86d5c7102bc114d037fec96990d35c902322da7b26cfc393cce193a3"
         const val TOKENIZER_SIZE = 9416500L

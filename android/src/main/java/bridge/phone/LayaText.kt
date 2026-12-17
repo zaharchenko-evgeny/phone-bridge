@@ -269,6 +269,16 @@ object LayaInput {
         return fresh.any { it.contains(typed, true) }
     }
 
+    /**
+     * The option Laya chose became selected or on, such as Satellite in a map type sheet or a switch. Laya picked
+     * that element for the goal, in any language, and the screen confirms the choice took effect. The loop has
+     * already rejected screens that still offer the goal's own verb, such as Start after opening the Stopwatch tab.
+     */
+    fun selectedByLastStep(now: Observation, steps: List<Step>): Boolean {
+        val last = steps.lastOrNull()?.control?.takeIf { it.op == Operation.TAP && !it.selected } ?: return false
+        return now.controls.any { it.op == Operation.TAP && it.selected && it.label == last.label && it.kind == last.kind }
+    }
+
     /** A step as the reference history writes it: CLICK <label>, INPUT_TEXT "<text>", SCROLL_DOWN … */
     fun history(control: Control) = when (control.op) {
         Operation.TAP -> "CLICK " + control.label
@@ -337,7 +347,9 @@ class LayaDriver(
         // A selected tab or a switch that is already on is where the task is, not a step. An action that
         // changed nothing is not repeated, because the same input gives the same choice.
         val stale = steps.lastOrNull()?.takeIf { it.effect == AgentLoop.NO_CHANGE || it.effect == AgentLoop.FAILED_ACTION }?.control
-        fun usable(i: Int) = o.controls[i].let { c -> c != stale && !(c.op == Operation.TAP && c.selected) }
+        // Actions the phone would refuse for this goal, such as navigation during a place lookup, never compete.
+        fun usable(i: Int) = o.controls[i].let { c -> c != stale && !(c.op == Operation.TAP && c.selected) &&
+            LoopPrompts.actionAllowed(goal, c) }
         fun entries(op: Operation) = candidates.indices.filter { c -> candidates[c].entries.any { o.controls[it].op == op && usable(it) } }
         // Only operations this screen can carry out compete. Opening apps, Home and long presses are outside a task.
         val usable = buildMap<String, List<Int>> {
@@ -366,10 +378,14 @@ class LayaDriver(
                                 progress: (Progress) -> Unit): Boolean {
         val s = scores(request, steps, LayaInput.candidates(o.controls))
         val p = s.operations["DONE"] ?: 0.0
+        // A details page is checked on its own terms: detail actions and the requested name on screen.
+        if (LoopPrompts.wantsDetails(request)) return LoopPrompts.detailsShown(request, o, start).also {
+            progress(Progress.Verdict("details page", it))
+        }
         val done = p >= DONE_THRESHOLD || LoopPrompts.reached(request, o, start) != null ||
-            LayaInput.searched(request, o, start, steps)
+            (p >= SELECTED_FLOOR && LayaInput.selectedByLastStep(o, steps)) || LayaInput.searched(request, o, start, steps)
         progress(Progress.Verdict("Laya DONE %.2f".format(java.util.Locale.ROOT, p), done))
-        return done && LoopPrompts.detailsShown(request, o, start)
+        return done
     }
 
     companion object {
@@ -379,5 +395,10 @@ class LayaDriver(
          * cover the rest (docs/feasibility.md, Laya Android).
          */
         const val DONE_THRESHOLD = 0.5
+        /**
+         * A chosen option that became selected also needs a little DONE probability: 0.10–0.15 after the
+         * Satellite and Timer choices, 0.01 after the Clock tab for an unrelated goal (synthetic screens).
+         */
+        const val SELECTED_FLOOR = 0.05
     }
 }

@@ -294,6 +294,8 @@ class LocalActivity : PhoneUi() {
                 Scenarios.run(scenario, tools, { System.currentTimeMillis() >= expires })
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { Scenarios.invalid(listOf(Problem("internal", e.javaClass.simpleName))) }
+            // This path exists only on debuggable builds (see debugScenario). Log the report for adb runs.
+            android.util.Log.d("BridgeLoop", "scenario " + Scenarios.json(result, ""))
             if (request != scenarioToken) return@launch
             scenarioJob = null
             pendingTitle = when (result["status"]) {

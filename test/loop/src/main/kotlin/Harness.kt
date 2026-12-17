@@ -134,6 +134,43 @@ class Settings : SimApp() {
     override fun achieved() = dark
 }
 
+/** Maps-like app: layers sheet with map types, search with suggestions, a place details page. */
+class Maps : SimApp() {
+    var layers = false
+    var type = "Default"
+    var searching = false
+    var query = ""
+    var place: String? = null
+    var navigating = false
+    private fun t(label: String, kind: String = "Button", selected: Boolean = false) = Control(Operation.TAP, label, selected, kind = kind)
+    override fun render(): Observation = when {
+        place != null -> Observation(listOf(t("Back to results", "ImageButton"), t("Directions"), t("Start"), t("Save"), t("Share"),
+            t("Reviews", "TextView"), t("Photos", "TextView"), back), listOf(place!!, "Square in Munich", "4.7 (120,431)", "Open 24 hours"))
+        searching -> Observation(listOf(Control(Operation.TYPE, "Search here", text = "Marienplatz", kind = "EditText")) +
+            (if (query.isNotEmpty()) listOf(t("Marienplatz, Munich", "TextView"), t("Marienplatz station", "TextView"), t("Marienplatz parking", "TextView")) else emptyList()) + back,
+            if (query.isNotEmpty()) listOf("Marienplatz") else listOf("Recent"))
+        layers -> Observation(listOf(t("Default", selected = type == "Default"), t("Satellite", selected = type == "Satellite"),
+            t("Terrain", selected = type == "Terrain"), t("Traffic", "Switch"), t("Transit", "Switch"), t("Close", "ImageButton"), back), listOf("Map type", "Map details"))
+        else -> Observation(listOf(t("Search here", "TextView"), t("Layers", "ImageButton"), t("Your location", "ImageButton"),
+            t("Explore", "FrameLayout", true), t("You", "FrameLayout"), t("Contribute", "FrameLayout"), back), listOf("Munich"))
+    }
+    override fun apply(c: Control) {
+        when {
+            c.op == Operation.BACK -> when { place != null -> place = null; searching -> { searching = false; query = "" }; layers -> layers = false }
+            place != null && c.label in setOf("Directions", "Start") -> navigating = true
+            place != null && c.label == "Back to results" -> place = null
+            searching && c.op == Operation.TYPE -> query = c.text.orEmpty()
+            searching && c.label.startsWith("Marienplatz") -> place = c.label.substringBefore(',')
+            layers && c.label in setOf("Default", "Satellite", "Terrain") -> type = c.label
+            layers && c.label == "Close" -> layers = false
+            c.label == "Layers" -> layers = true
+            c.label == "Search here" -> searching = true
+        }
+    }
+    var goal: () -> Boolean = { false }
+    override fun achieved() = goal() && !navigating
+}
+
 data class Scenario(val id: String, val goal: String, val app: () -> SimApp, val expectDone: Boolean = true)
 
 val scenarios = listOf(
@@ -145,6 +182,10 @@ val scenarios = listOf(
     Scenario("dark-theme", "turn on Dark theme", { Settings() }),
     Scenario("stopwatch-from-timer", "start the stopwatch", { Clock("Timer").apply { timer = true; goal = { running } } }),
     Scenario("impossible", "send a message to Bob", { Clock() }, expectDone = false),
+    Scenario("maps-satellite", "switch the map to satellite view", { Maps().apply { goal = { type == "Satellite" } } }),
+    Scenario("maps-satellite-ru", "включи спутниковый вид карты", { Maps().apply { goal = { type == "Satellite" } } }),
+    Scenario("maps-place", "search for «Marienplatz» and open its place details", { Maps().apply { goal = { place == "Marienplatz" } } }),
+    Scenario("maps-place-ru", "найди «Marienplatz» и открой карточку места", { Maps().apply { goal = { place == "Marienplatz" } } }),
 )
 
 fun main(args: Array<String>) = runBlocking {
