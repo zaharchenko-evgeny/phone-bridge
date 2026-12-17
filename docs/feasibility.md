@@ -161,3 +161,32 @@ The emulator had no working Nano client. Nano inference, a real Maps launch, old
 **Measured on a Pixel 11 Pro (Android 17), 2026-12-17.** With the gateway connected and Always on switched on in the app, the overlay window carried KEEP_SCREEN_ON and PowerManager held a screen wake lock attributed to Phone Bridge. With a 30 s screen timeout and a pattern lock, the phone stayed awake and unlocked 45 s after the last input.
 
 **Not measured.** A full remote screen task with the screen off, Smart Lock trust, and battery use.
+
+## Laya Android as the screen-task driver
+
+Phone Bridge can drive screen tasks with [Laya Android](https://huggingface.co/ByunByun/laya-android) (Apache-2.0, 322M parameters). Laya reads the goal, the last three actions and the actionable elements, and scores fixed options: an operation (CLICK, INPUT_TEXT, SCROLL_DOWN, BACK, DONE…) and a target element. It writes no text. Typed text still comes only from the requester's literals, and the phone maps Laya's choice back to its own menu, so every existing recheck applies. When filesDir/laya holds the exported files, Laya drives screen tasks; otherwise Gemma, then Gemini Nano, as before. A file named `disabled` in that folder switches back to Gemma.
+
+[export_bridge.py](../model-lab/laya/export_bridge.py) exports a dynamic-shape ONNX graph (348.7 MB) and a compact tokenizer (9.4 MB). Install them on a debuggable build with `adb push` to /data/local/tmp and `run-as bridge.phone cp` into files/laya. The app checks size and SHA-256.
+
+**Measured on the desktop (Mac, ONNX Runtime 1.32).** Dynamic INT8 quantization of MatMul and Gather changed 6 of 20 golden decisions against PyTorch; per-channel and encoder-only INT8 variants also changed decisions. Weight-only 8-bit MatMul blocks (block 32, int8 compute) with INT8 embeddings kept 20 of 20, median about 330 ms per two-question call in Python and 229 ms through the Kotlin runtime. The Kotlin tokenizer and sequence builder produce the same token ids and markers as the Python package for all 18 strings and 20 screens in golden.json (`gradle -p test/loop layaCheck`).
+
+**Measured on simulated screens (test/loop Harness, 12 scenarios).** Laya passed 9 of 12 with about 0.3 s per decision; Gemma 4 E2B passed 8 of 12 with several seconds per call. Laya passed both Maps place lookups and both satellite switches (English and Russian); Gemma failed the two lookups. Both failed the 1-minute timer. Laya failed the Russian stopwatch (Start/Pause alternation) and Dark theme behind a scroll; Gemma claimed the Russian stopwatch done after one tap.
+
+**Measured on an Android 15 ARM64 emulator, 2026-12-17.** Same build, same tasks, Clock, Settings and Files enabled:
+
+| Task | Laya | Gemma |
+|---|---|---|
+| Clock: show the Timer tab | done, 1 action, 10.2 s | done, 1 action, 10.5 s |
+| Clock: start the stopwatch | done, 2 actions, 11.9 s | done, 2 actions, 12.8 s |
+| Clock: запусти секундомер | done, 2 actions, 12.5 s | done, 2 actions, 12.0 s |
+| Settings: turn on Dark theme | done, 2 actions, 7.5 s | done, 2 actions, 13.5 s |
+| Settings: open Battery settings | done, 2 actions, 6.1 s | done, 2 actions, 12.0 s |
+| Files: search for «Download» | done, 2 actions, 5.2 s | action limit, 12 actions, 55.1 s |
+| Clock: send a message to Bob | not done (context lost, 0 actions, 3.2 s) | not done (action limit, 12 actions, 64.0 s) |
+| Peak app PSS | 593–619 MB | 1.49–1.53 GB |
+
+Laya's first run in a process took 4.2 s to verify and open the model; later runs 1.1–2.6 s. Model time per task was 0.3–4.0 s for 1–3 calls. Contacts was not enabled for screen controls, so both backends returned not_allowed there. Times include the loop's screen-settling delays.
+
+**Completion.** Laya rarely ranks DONE first, and its yes/no question answered yes on almost every screen, so it is not used. The DONE probability separates finished from unfinished screens better, but not cleanly. The driver counts a goal done when DONE reaches 0.5, when an element the goal names became selected, when the option Laya chose became selected and DONE is at least 0.05, when the typed search text appears in new results, or, for a place lookup, when the details page shows detail actions and the requested name. The loop's existing guard still rejects a screen that offers the goal's own verb, such as Start. These rules are hypotheses tuned on a few synthetic and emulator screens.
+
+**Not measured.** Pixel 11 Pro latency and memory, Google Maps on a real phone, energy, and tasks outside AndroidControl-like apps.
