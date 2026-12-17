@@ -1,0 +1,11 @@
+plugins {
+    id 'org.jetbrains.kotlin.jvm' version '2.4.0'
+    id 'application'
+}
+repositories { google(); mavenCentral() }
+dependencies {
+    implementation 'com.google.ai.edge.litertlm:litertlm-jvm:0.20.1'
+    testImplementation 'junit:junit:4.13.2'
+}
+sourceSets.main.kotlin.srcDirs = ['../src/main/kotlin', 'src/main/kotlin']
+application { mainClass = 'bridge.lab.DesktopKt' }

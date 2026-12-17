@@ -1,0 +1,16 @@
+node_modules/
+.wrangler/
+.dev.vars*
+.env*
+.private/
+.gradle/
+build/
+local.properties
+.idea/
+*.log
+*.apk
+.kotlin/
+*.litertlm
+model-lab/local-results/
+*.jks
+*.keystore

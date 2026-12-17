@@ -1,0 +1,11 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="bridge.fixture.voice">
+    <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36"/>
+    <application android:label="Speech result test fixture">
+        <activity android:name=".SpeechResult" android:exported="true">
+            <intent-filter>
+                <action android:name="android.speech.action.RECOGNIZE_SPEECH"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

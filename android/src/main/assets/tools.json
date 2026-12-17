@@ -1,0 +1,181 @@
+[
+  {
+    "name": "device_status",
+    "description": "Ask the connected bridge for its platform and Maps permission.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "navigate",
+    "description": "Request local approval to open Google Maps driving navigation to coordinates.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "lat": {
+          "type": "number",
+          "minimum": -90,
+          "maximum": 90
+        },
+        "lon": {
+          "type": "number",
+          "minimum": -180,
+          "maximum": 180
+        }
+      },
+      "required": [
+        "lat",
+        "lon"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "set_timer",
+    "description": "Start a countdown in the approved Android Clock app. Duration is whole minutes, 1 to 60. A five-minute timer uses minutes=5. Launched means intent submitted.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "minutes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60,
+          "description": "Duration in whole minutes"
+        }
+      },
+      "required": [
+        "minutes"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "open_stopwatch",
+    "description": "Open the stopwatch tab in AOSP Clock via a fixed on-device accessibility action. Does not start timing. For a countdown use set_timer.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "local_task",
+    "description": "Delegate a task to the phone. For approved screen controls use In <app display name>, <task>, e.g. In Clock, open Timer. The phone may tap, scroll or enter supplied text. May change or send data. Returns status, request ID, timing and verification when available. A launched status confirms dispatch only. Do not retry on uncertain delivery.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 320,
+          "description": "One task in natural language"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "list_intents",
+    "description": "List the typed intents of apps the phone owner enabled for this agent, with an id and an argument schema for each. Use an id with call_intent or in run_scenario.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "app": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Optional app name or package to filter by"
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "call_intent",
+    "description": "Launch one intent from list_intents, such as com.android.deskclock/set_timer with args {minutes: 5}. Arguments are checked against the intent's schema. launched means Android accepted it, not that the app finished.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "intent": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "An id from list_intents"
+        },
+        "args": {
+          "type": "object",
+          "description": "Arguments for this intent"
+        }
+      },
+      "required": [
+        "intent"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "run_scenario",
+    "description": "Run several phone tools in order from one JSON or YAML document: {steps: [{id?, tool, args?, on_error?: stop|continue}]}. Tools: device_status, list_intents, call_intent {intent, args}, screen_task {app, goal} (the local model works the app's screen until the goal is verified), local_task {text}, wait {seconds 1-10}. The whole document is validated first. Returns every step's status, result and error code. At most 12 steps and 120 seconds.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "scenario": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8000,
+          "description": "JSON or YAML scenario"
+        }
+      },
+      "required": [
+        "scenario"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": true
+    }
+  }
+]

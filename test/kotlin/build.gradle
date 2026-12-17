@@ -1,0 +1,24 @@
+plugins { id 'org.jetbrains.kotlin.jvm' version '2.4.0' }
+repositories { google(); mavenCentral() }
+
+// Compile against the same Android bindings without requiring a local SDK.
+configurations { androidBindings { transitive = false } }
+dependencies {
+    implementation "org.yaml:snakeyaml:2.4"
+    compileOnly 'org.robolectric:android-all:15-robolectric-12650502'
+    implementation "com.google.zxing:core:3.5.4"
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.11.0'
+    implementation 'com.google.mlkit:genai-schema:1.0.0'
+    androidBindings 'com.google.mlkit:genai-prompt:1.0.0@aar'
+    androidBindings 'com.google.mlkit:genai-common:1.0.0@aar'
+    androidBindings 'com.google.ai.edge.litertlm:litertlm-android:0.20.1@aar'
+}
+def bindings = tasks.register('extractBindings', Sync) {
+    into layout.buildDirectory.dir('bindings')
+    from({ configurations.androidBindings.collect { zipTree(it).matching { include 'classes.jar' }.singleFile } }) {
+        eachFile { details -> details.name = details.file.parentFile.name + '.jar' }
+    }
+}
+dependencies { compileOnly files(bindings).asFileTree.matching { include '*.jar' } }
+sourceSets.main.kotlin.srcDirs = ['../../android/src/main/java']

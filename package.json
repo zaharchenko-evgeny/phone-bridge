@@ -1,0 +1,27 @@
+{
+  "name": "phone-bridge",
+  "version": "1.0.0",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "check": "tsc --noEmit",
+    "dev": "wrangler dev --local",
+    "sim": "node sim.mjs",
+    "personal": "node personal.mjs",
+    "bundle": "esbuild gateway.ts --bundle --format=esm --external:cloudflare:workers --outfile=android/src/main/assets/gateway.js"
+  },
+  "type": "module",
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261214.1",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "miniflare": "^4.20260730.0",
+    "prettier": "^3.10.3",
+    "typescript": "^7.0.2",
+    "wrangler": "^4.173.1"
+  },
+  "private": true,
+  "dependencies": {
+    "ws": "^8.23.2"
+  }
+}

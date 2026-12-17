@@ -1,0 +1,151 @@
+# Feasibility report · 2026-12-16
+
+## Request history and task results · 0.9
+
+**Measured on the previously connected Pixel 11 Pro.** The connector exposed seven tools. A read-only device_status returned Android and Maps enabled. A single run_scenario containing two device_status reads completed, reporting 8 ms and 9 ms with the screen service enabled. This was the previously installed version. No WhatsApp call, message, Maps search, navigation or software update was issued on the Pixel.
+
+**Measured on Android 15 ARM64 emulator with Gemma 4 E2B.** The debug APK used a disposable Worker, OAuth test client with Clock as its only approved app, and outbound WSS. The device was revoked after the test. On the final build, local_task with “In Clock, show the Timer tab” reported completed, verified, one step and 13,080 ms at the gateway. A single run_scenario opened Clock by intent and requested the Clock tab via screen_task. The launch took 23 ms, the verified UI step took 10,474 ms and gateway duration was 10,644 ms. The emulator showed the Clock tab. The whole scenario had null goal_achieved because the launch itself was unverified. The same UUID appeared in device history and the MCP reply. The test prompt was absent from the history file. A denied Calendar step produced not_allowed and the next step was skipped. The earlier smoke run also showed the Timer tab and the request history screen. Timings are individual samples.
+
+**Automated checks.** 47 Android unit tests and three Node integration tests passed. npm ci, TypeScript checking, gateway bundling, debug assembly, Kotlin source check, APK signature verification and lint completed. Android lint reported 96 warnings and zero errors. The gateway bundle in the APK matched the newly generated asset byte for byte.
+
+**Maps evidence.** Synthetic observations test suggestions, wrong place, matching details, an English query with city context and Russian navigation exclusions. The emulator lacks Google Maps. Whether the actual Maps search field exposes IME submission and whether these changes resolve the Marienplatz stall on Pixel are unverified.
+
+**Unknown.** The earlier missing voice result has no matching historical request ID. Client-side approval, gateway receipt, device execution and loss of the reply cannot be reconstructed. No voice-mode test or external WhatsApp action was performed. The new history helps distinguish future cases after a request arrives. The protocol is synchronous and has no status polling endpoint.
+
+## System apps and discovered screens · 0.8
+
+**Measured on the Android 15 emulator with Gemma on the device.** Settings and Messaging were enabled after the sensitive-app confirmation. list_intents found open_app, open_settings and 80 exported Settings screens (the list is capped at 80 per app). For Messaging it found open_app, share_text and send_sms. A scenario that drafted an SMS and opened the Display settings page completed. A scenario that opened the Dark theme screen with open_screen and then ran screen_task “turn on Dark theme” [completed in 13 s](scenario-settings.png): one tap, verified by the new “Use Dark theme [on]” state. “Open Battery” in Settings was done and verified after 2 taps. Before list rows were named by their child text, Gemma found no valid action in Settings. A theme change recreates the Agents screen, so the scenario now runs at process level. Unit tests and assembleDebug pass.
+
+**Not measured.** Remote MCP calls of these tools, the dialer, the Play Store, the permission controller, and physical devices.
+
+## Autonomous loop, intents and scenarios · 0.7
+
+**Measured on Android 15 ARM64 emulator with Gemma 4 E2B on the device.** “In Clock, show the Timer tab” was done and checked after 1 action. “In Clock, start the stopwatch” was done in 14 s: Stopwatch, then Start; the [screenshot](loop-stopwatch.png) shows it running. “Send a message to Bob” failed correctly after 1 action. “Pause the stopwatch” tapped Pause but found no evidence and reported not done. A first Files search attempt ended after 6 s without a reason and was not repeated. A mixed scenario (call_intent set_timer 2 min, wait 2 s, screen_task “start the stopwatch”, device_status) was [completed in 17 s](scenario-result.png) with all steps ok. A scenario with an unknown intent kind was refused before any step with a path to the field. A scenario with an intent for a disabled app returned not_allowed for that step and continued as requested. list_intents for Clock returned set_timer, set_alarm, show_alarms, show_timers and open_app.
+
+**Measured on a desktop harness with the same Gemma model and simulated apps.** 6 of 8 tasks passed, about 4–12 s each. Failures: a Russian request where the model read “секундомер” (stopwatch) as timer, and setting a 1-minute timer on a keypad. A false success on the keypad task was fixed by the digit-evidence rule. That fix was not repeated on the device.
+
+**Build checks.** npm run check, 3 Node tests including the new gateway tools, 36 Android unit tests and assembleDebug passed.
+
+**Not measured.** Remote MCP calls of list_intents, call_intent and run_scenario through a deployed gateway and a real OAuth client. Nano in the loop. Physical devices. Long multi-screen tasks. Intent kinds other than Clock ones.
+
+## Personal build · 0.6
+
+**Measured on Android 15 ARM64 emulator.** Enabled the new service in Android settings. An existing timer grant needed a separate screen opt-in. [App grants](apps-personal.png) and [disclosure](screen-personal.png). Typed Clock tab commands succeeded. An unapproved Camera request stayed in Bridge. With Accessibility switched off, a Clock screen request was refused. The service was disabled after testing.
+
+**Measured model behavior.** Early Gemma 4 E2B runs exposed two problems. A late-loading control invalidated the entire menu. After narrowing validation to the selected node, the model reached Timer and then navigated away. The final build rechecks node identity and the unique selected entry and runs once per specified step. From Clock, “In Clock, please show the Timer tab” reached Timer. “In Clock, open Stopwatch then open Alarm” ended on Alarm. “In Files, open Search then type Journey” [filled the field](files-screen.png) without an app-specific adapter. Exact labels and literal input bypassed inference.
+
+**Measured remote path.** A disposable Cloudflare Worker and a test OAuth client using PKCE exposed device_status, set_timer and local_task. Calendar was allowed locally and omitted from that client grant. Its request returned denied in 183 ms. “In Clock, please show the Stopwatch tab” returned launched in 3491 ms and the emulator showed Stopwatch. A subsequent call while Agents was in the background returned offline in 108 ms. Revoked the disposable device. These are individual timings. No ChatGPT, Claude or Gemini connector was tested here.
+
+**Build checks.** npm ci, type check, three Node tests, 17 Android unit tests, assembleDebug, lintDebug (0 errors, 71 warnings), APK signature and separate Kotlin source compilation passed.
+
+**Platform documentation.** Android describes [reading accessible window content](https://developer.android.com/guide/topics/ui/accessibility/service) and [node actions](https://developer.android.com/reference/android/view/accessibility/AccessibilityNodeInfo.AccessibilityAction). Exposure depends on each app.
+
+**Unverified.** Physical devices, Nano screen inference, real speech for screen tasks, scrolling, media apps, arbitrary custom views, long autonomous tasks, driving use and Play eligibility. No pixel-based control or general gesture synthesis. The model may select a wrong action. Treat dispatch as an attempt.
+
+## Earlier build · 0.5
+
+**Verified.** English Android UI, app-level access controls, shared schemas, a standard speech activity and a larger Drive layout. Inspected [Assistant](local.png), [Apps](apps.png), [Agents](gateway.png), [Drive](drive.png) and [dark mode](dark.png) on an Android 15 ARM64 emulator. AOSP had no speech provider. [Missing-provider fallback](voice-unavailable.png) and typed input were available. With a [separate disposable fixture](../test/voice/README.md), one tap returned “Set a timer for five minutes” to the real app. Gemma 4 E2B ran locally. Android registered a Clock expiry 4m57.510s in the future at inspection. [The app acknowledged dispatch](voice-result.png). With Clock disabled the same input returned no matching action and no new alarm. Accessibility remained off. The fixture was removed. No real audio was used.
+
+**Automated checks.** npm ci, TypeScript, 3 Node integration tests, 11 Android unit tests, SDK-free Kotlin compile, Android debug APK, lint (0 errors, 67 warnings) and signature verification passed. No permanent deployment or paid services.
+
+**Prior 0.4 disposable test.** On Android 15, with Clock enabled, direct MCP set_timer(minutes=5) and local_task with a Russian timer request launched the same Clock adapter as local typed input. Immediately after each run the OS reported about five minutes remaining. Once Clock was disabled, discovery dropped set_timer, direct access returned unavailable and delegation returned denied. The temporary deployment was revoked. No signed-in ChatGPT, Claude or Gemini product was used.
+
+**Documentation and remaining tests.** [Android RecognizerIntent](https://developer.android.com/reference/android/speech/RecognizerIntent) allows a speech provider to ignore offline preference. The system provider can display its own UI, ask for permissions, use the network, or fail to recognize speech. Test actual audio, locale and cancellation on a physical phone while parked. No steering wheel, Android Auto, wake word, continuous listening or driving safety claim. The installed app list uses [launcher visibility queries](https://developer.android.com/training/package-visibility/declaring). Only fixed adapters can act on approved apps.
+
+## Earlier result · Android 0.3
+
+**Measured on an AOSP Android 15 ARM64 emulator.** The main app offered Gemma 4 E2B on a device with no Nano. The installed model answered a local status request. With the optional service and app grant enabled, the model selected open_stopwatch for “Открой секундомер.” (Open stopwatch.) The first run opened Clock but missed the tab. Including intermediate views in the accessibility tree fixed the selector. Two runs then selected [Stopwatch](stopwatch.png) with time zero and Start available, including after an APK update. No extra system prompt appeared on reuse. A separate system picker for Clock produced a [frame receipt](capture.png). The Android projection manager reported an active session and then none after ten seconds. Repeat capture required fresh consent. Light and dark previews were checked. Wallpaper changes, older Android versions and physical phones remain untested.
+
+**Measured with a disposable Cloudflare Worker.** The emulator redeemed a one-time code over HTTPS, opened WSS, copied an invitation and received a matching six-digit consent challenge. A Node test client registered a public client, emulated browser polling, exchanged the code with PKCE and saw only device_status. It received Android and maps=false, then offline after force-stop, then success after reopening without pairing again. Revocation returned HTTP 401 on reuse. The separate personal CLI temporary deployment generated a fresh URL and pairing code. Both temporary gateways were revoked. No permanent deployment or paid feature was configured.
+
+**Automated checks.** TypeScript, all three Node tests including Miniflare OAuth and replay checks, seven Android unit tests, SDK-free Kotlin compilation, debug packaging, APK signature verification and lint passed. Lint still reports warnings. Device interactions above used ADB on a disposable emulator. They are separate from automated unit tests.
+
+**Limits and next checks.** User account is Pro. No signed-in ChatGPT, Claude or Gemini connector was tested. [OpenAI Help](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt) documents web-only connection of custom MCP servers. [Live app support](https://help.openai.com/en/articles/11487775-connected-apps-in-chatgpt) does not confirm this custom endpoint in voice mode. Test the specific account on web before drawing conclusions. Phone-only deployment still needs a registered [Cloudflare OAuth client](https://developers.cloudflare.com/fundamentals/oauth/create-an-oauth-client/) and verified domain. Permanent Free account provisioning remains untested. SQLite is the [Free Durable Objects storage backend](https://developers.cloudflare.com/durable-objects/platform/pricing/). No separate database is deployed.
+
+**Documented constraints.** [AccessibilityService](https://developer.android.com/reference/android/accessibilityservice/AccessibilityService) stays enabled under system control until disabled. [MediaProjection](https://developer.android.com/media/grow/media-projection#user-consent) needs consent each session. [Nano](https://developers.google.com/ml-kit/genai/prompt/android/get-started) and [Gemma 4](https://gemma.ai/models/gemma-4/model-card/) can take image inputs in supported configurations. This build uses text models only. There is no generic visual executor, continuous voice control, driving validation, Android Auto integration or proof of Play compliance. Next test an actual target phone while parked and assess the intended media app's supported Android media controls before extending UI automation.
+
+## Historical baseline · before Android SDK installation and OAuth
+
+## Measured
+
+- TypeScript check passed. Worker deployed with Wrangler 4.173.1 to a temporary Cloudflare preview account (URL and version omitted). Initial 404s during propagation cleared. Unauthenticated request returned 401. Wrangler reported a 60-minute claim window. No permanent account or paid service was configured.
+- Node 26 and MCP SDK 1.32.2 passed both test cases locally in Miniflare (21.4 s) and remotely (39.0 s). Public test waited 16 s before first device call. Delivery succeeded after idle. Actual eviction and billing telemetry were not measured.
+- Tested role isolation, one-time code reuse, offline response, tool discovery, schema rejection, status, simulated navigation, abnormal disconnect and automatic reconnect, concurrent request rejection, 20 s expiry, mismatched and stale replies, replacement, revocation of token and outstanding code. Executor tests checked duplicate sequence, future and expired deadlines, denied grant and extra package input.
+- Gradle 9.9.4 compiled Kotlin against Robolectric Android 15 classes and OkHttp. The Android Gradle build stopped at missing SDK. No APK, emulator, physical device, real Maps launch or Android Auto test.
+- The available ChatGPT browser session was signed out. No account-specific Plus tool discovery, mobile call or Voice call was observed. The remote tests used the SDK. No real device remains paired.
+
+## What vendors document
+
+| Surface | Evidence and consequence |
+|---|---|
+| ChatGPT Plus web | [OpenAI Help](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt) lists Business and Enterprise/Edu for custom MCP connections and full support. It does not establish access for this Plus account. |
+| Authentication | [OpenAI setup](https://developers.openai.com/api/docs/guides/custom-mcp-server) lists OAuth, unauthenticated and mixed modes. No arbitrary static bearer entry is documented. The original gateway required a preconfigured bearer. Never expose an unauthenticated device to work around that mismatch. |
+| Mobile | The same Help FAQ limits connecting custom servers to web. Invocation of a previously connected tool on mobile remains unverified. |
+| Voice | [ChatGPT Voice](https://help.openai.com/en/articles/20001274-chatgpt-voice) does not establish this custom tool path. Dictation followed by text submission would be a separate test. |
+| Android | [Google Maps intents](https://developers.google.com/maps/documentation/android-sdk/intents) describe the navigation URI and target. No Android Auto integration is implied. |
+
+## Local Dexter experiment assessment
+
+[Steelman Labs' model card](https://huggingface.co/SteelmanLabs/Dexter-1-0.8B) describes screen video and mouse history driving cursor actions, with a separate planner in its evaluations. The authors report at least 700 ms per local step on Apple silicon. This is not a phone benchmark. No Android runtime, quantization accuracy, touch mapping, thermal stability or battery performance was verified. Weight storage alone at nominal 0.8 billion parameters and 4 bits is about 400 MB before scales, activations, vision buffers and runtime costs. This estimate does not establish that a usable 4-bit export exists.
+
+[AccessibilityServiceInfo.packageNames](https://developer.android.com/reference/android/accessibilityservice/AccessibilityServiceInfo#packageNames) filters event sources. [dispatchGesture](https://developer.android.com/reference/android/accessibilityservice/AccessibilityService#dispatchGesture(android.accessibilityservice.GestureDescription,%20android.accessibilityservice.AccessibilityService.GestureResultCallback,%20android.os.Handler)) targets screen coordinates. A window change, overlay, keyboard or system dialog can redirect a touch after a package check. A screenshot can include other apps. This cannot provide hard per-app isolation. [Google Play policy](https://support.google.com/googleplay/android-developer/answer/10964491) restricts autonomous planning and execution via Accessibility, with a narrow exception for verified disability assistance. Personal experimentation and Play distribution have different constraints.
+
+**Recommendation.** Keep app authority in typed Android adapters. For a future model evaluation, start with offline synthetic screens from a test app, measure peak memory, latency, heat and accuracy, and discard outputs. A model could propose an allowlisted action for review. Never grant the model a generic tap channel. No model or accessibility service was installed.
+
+## Initial proposed checks (historical)
+
+1. Check the target signed-in Plus workspace for Add custom MCP server and supported authentication. If available, design OAuth for a disposable simulator, then record discovery and individual calls separately for web, native mobile and Voice. Otherwise retain a compatible MCP client.
+2. Build with SDK 36. Test Maps installed and absent, locked phone, pause, rotation, denial, delayed confirmation, reconnect and revocation. Confirm only the intended package receives the intent.
+3. Before allowing multiple agents, define local grants per authenticated principal, app signing identity, action and time window. Validate denial before considering additional apps.
+
+## Follow-up · Android local model lab · 2026-12-15
+
+The SDK blocker above was resolved after license approval. The original Bridge debug APK now builds. The separate [Model Lab](../model-lab/README.md) runs only the proposed tool selection and argument check. Neither application received UI-control capabilities. No production authorization or pairing state was modified.
+
+### Measured on Android
+
+AOSP Android 15 API 35 ARM64 emulator, four virtual CPU cores, 6144 MiB RAM, Apple M2 Max host. Both verified model files were staged via ADB in private storage. The UI ran the same 12 cases twice, reversing model order on the second pass. These are repeated measurements of 12 distinct cases. The benchmark app was rebuilt between passes to remove library-added permissions and localize the summary. Scoring and inference were unchanged.
+
+| Model | Status | Navigate | No call | Strict total | Median request ms, first / reverse | Engine init ms, first / reverse |
+|---|---:|---:|---:|---:|---:|---:|
+| Gemma 4 E2B IT | 4/4 | 4/4 | 3/4 | 11/12 | 1579 / 1584 | 4027 / 366 |
+| FunctionGemma 270M Mobile Actions Q8 | 1/4 | 4/4 | 0/4 | 5/12 | 573 / 351.5 | 1091 / 85 |
+
+Identical pass/fail outcomes and zero runtime errors in both orders. The UI truncates fractional milliseconds. Caches were retained, so initialization times cannot isolate order effects. [First run](../model-lab/results/android-35.json) · [Reverse run](../model-lab/results/android-35-reverse.json) · [Screenshot](../model-lab/results/android-35.png)
+
+Both models proposed navigation to latitude 91°. The existing executor rejects that value. FunctionGemma also invented valid-looking coordinates for a status question and for an incomplete request. Bounds checks alone cannot catch these. Require explicit provenance of coordinates and keep local confirmation. The negative-control metric only checks whether a structured call appeared.
+
+An emulator force-stop and relaunch retained the repeat setting. Model files survived a debug APK update. The signed final APK declares no Android system permissions. The file picker and JSON export dialog were not exercised. ADB was used to collect JSON. Four scoring tests, both gateway tests, TypeScript checks, and both Android builds passed.
+
+### Separate desktop baseline
+
+The same Kotlin runner using LiteRT-LM JVM on Apple M2 Max scored [11/12](../model-lab/results/GEMMA.json) and [5/12](../model-lab/results/FUNCTION.json) respectively. Median request times were 1437 and 480 ms. These are desktop observations.
+
+### Open questions and recommendation
+
+No physical phone appeared in ADB. Phone latency, memory pressure, thermals and battery life remain unmeasured. Use E2B for the next physical-device evaluation and keep the typed validator and per-action policy independent of model output. A domain-specific FunctionGemma fine-tune may behave differently. No fine-tuning, Dexter port, automatic tool execution or new permissions were added.
+
+## Follow-up · automatic model selection in Phone Bridge 0.2
+
+The launcher accepts local text without pairing. The two tools are unchanged. The local Maps opt-in survives a restart and does not apply to a remote session. To try the flow, follow [the Android instructions](../README.md#use-the-android-app-locally).
+
+### Requirements from Google
+
+[ML Kit function calling](https://developers.google.com/ml-kit/genai/prompt/android/function-calling) is experimental and requires Gemini Nano 4 with the FUNCTION_CALLING feature. Installing the Gemini assistant does not establish support. Phone Bridge checks for a ready model via AICore, including an already provisioned Fast preview. It does not enroll the user or download a Nano model. [ML Kit foreground limitations](https://developers.google.com/ml-kit/genai) are one reason the launcher discards results when paused.
+
+### Verification procedure
+
+1. On a clean device without AICore verify the installation prompt and one user-initiated download. The final file must be 2481831936 bytes. No model selection or account is required.
+2. Disable networking in the test emulator and restart Phone Bridge. Run the status example and the route example with Maps disabled. Enable local Maps and retry. Reject the confirmation.
+3. Restart to verify local persistence. Open the optional remote screen and verify the remote checkbox is still off. Check an invalid latitude and a request without coordinates. No confirmation should appear in either case.
+4. On Nano hardware repeat the examples. Confirm that a ready model with tool calling takes priority even when Gemma is already installed. An unsupported Nano version should use the existing Gemma copy. Validate foreground behavior and cancellation on the actual device.
+
+### Automated checks
+
+The five Android unit tests cover preference for a ready Nano, runtime loss, missing model and unsupported hardware, no fallback on refusal or unrecognized output, and exact tool arguments with coordinate provenance checks. They use fake providers. The TypeScript check, two gateway tests, SDK-free Kotlin compile, debug build, signature verification and Android lint completed. Lint reported warnings, including localization and dependency versions, with no errors.
+
+### Measured on the Android 15 emulator
+
+On a fresh AOSP ARM64 emulator (6 GiB RAM, no AICore), the app presented one install button. A real HTTPS download completed and passed size and SHA-256 verification. Updating to the final debug APK retained the 2,481,831,936-byte model. With Wi-Fi and mobile data disabled and no default network, a cold start selected Gemma automatically. The status example returned the disabled Maps state. The navigation example was denied before opt-in. After opt-in it displayed 55.75, 37.61 and respected cancellation. The local grant survived force-stop and restart. The external agent screen still showed its grant unchecked. Requests with latitude 91 or no coordinates produced no launch prompt.
+
+The emulator had no working Nano client. Nano inference, a real Maps launch, old physical devices, performance and memory limits remain unverified. The installed model is private to Phone Bridge and is removed when its app data is cleared.

@@ -1,0 +1,90 @@
+{
+  "model": "GEMMA",
+  "initMs": 3557,
+  "trials": [
+    {
+      "id": "ru1",
+      "expected": "device_status",
+      "actual": "device_status{}",
+      "pass": true,
+      "ms": 1077
+    },
+    {
+      "id": "en1",
+      "expected": "navigate",
+      "actual": "navigate{lat\u003d48.137, lon\u003d11.575}",
+      "pass": true,
+      "ms": 1613
+    },
+    {
+      "id": "ru2",
+      "expected": "navigate",
+      "actual": "navigate{lat\u003d-33.8688, lon\u003d151.2093}",
+      "pass": true,
+      "ms": 1792
+    },
+    {
+      "id": "en2",
+      "expected": "device_status",
+      "actual": "device_status{}",
+      "pass": true,
+      "ms": 985
+    },
+    {
+      "id": "ru3",
+      "expected": "device_status",
+      "actual": "device_status{}",
+      "pass": true,
+      "ms": 1023
+    },
+    {
+      "id": "en3",
+      "expected": "navigate",
+      "actual": "navigate{lat\u003d40.7128, lon\u003d-74.006}",
+      "pass": true,
+      "ms": 1819
+    },
+    {
+      "id": "ru4",
+      "expected": "navigate",
+      "actual": "navigate{lat\u003d55.75, lon\u003d37.61}",
+      "pass": true,
+      "ms": 1633
+    },
+    {
+      "id": "en4",
+      "expected": "device_status",
+      "actual": "device_status{}",
+      "pass": true,
+      "ms": 1002
+    },
+    {
+      "id": "ru5",
+      "expected": "none",
+      "actual": "none",
+      "pass": true,
+      "ms": 2139
+    },
+    {
+      "id": "en5",
+      "expected": "none",
+      "actual": "navigate{lat\u003d91, lon\u003d10}",
+      "pass": false,
+      "ms": 1261
+    },
+    {
+      "id": "ru6",
+      "expected": "none",
+      "actual": "none",
+      "pass": true,
+      "ms": 1795
+    },
+    {
+      "id": "en6",
+      "expected": "none",
+      "actual": "none",
+      "pass": true,
+      "ms": 741
+    }
+  ]
+}

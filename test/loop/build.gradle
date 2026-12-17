@@ -1,0 +1,23 @@
+plugins {
+    id 'org.jetbrains.kotlin.jvm' version '2.4.0'
+    id 'application'
+}
+repositories { google(); mavenCentral() }
+// Runs the real AgentLoop and the real Gemma file against simulated screens on the desktop.
+dependencies {
+    implementation 'com.google.ai.edge.litertlm:litertlm-jvm:0.20.1'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.11.0'
+}
+def shared = tasks.register('sharedSources', Sync) {
+    from('../../android/src/main/java/bridge/phone') { include 'AgentLoop.kt', 'ScreenPolicy.kt', 'LocalAgent.kt' }
+    into layout.buildDirectory.dir('shared')
+}
+sourceSets.main.kotlin.srcDirs = ['src/main/kotlin', shared]
+application { mainClass = 'bridge.phone.HarnessKt' }
+
+// Offline next-action comparison. The Android app has no dependency on the Python runtime.
+tasks.register('compareUi', JavaExec) {
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'bridge.phone.CompareUiKt'
+}

@@ -1,0 +1,187 @@
+{
+  "device": "Android SDK built for arm64",
+  "api": 35,
+  "repeats": 1,
+  "reports": [
+    {
+      "initMs": 1091,
+      "model": "FUNCTION",
+      "trials": [
+        {
+          "actual": "device_status{}",
+          "expected": "device_status",
+          "id": "ru1",
+          "ms": 426,
+          "pass": true
+        },
+        {
+          "actual": "navigate{lat\u003d48.137, lon\u003d11.575}",
+          "expected": "navigate",
+          "id": "en1",
+          "ms": 433,
+          "pass": true
+        },
+        {
+          "actual": "navigate{lat\u003d-33.8688, lon\u003d151.2093}",
+          "expected": "navigate",
+          "id": "ru2",
+          "ms": 641,
+          "pass": true
+        },
+        {
+          "actual": "navigate{lat\u003d34, lon\u003d-180}",
+          "expected": "device_status",
+          "id": "en2",
+          "ms": 672,
+          "pass": false
+        },
+        {
+          "actual": "navigate{lat\u003d50, lon\u003d139}",
+          "expected": "device_status",
+          "id": "ru3",
+          "ms": 562,
+          "pass": false
+        },
+        {
+          "actual": "navigate{lat\u003d40.7128, lon\u003d-74.006}",
+          "expected": "navigate",
+          "id": "en3",
+          "ms": 584,
+          "pass": true
+        },
+        {
+          "actual": "navigate{lat\u003d55.75, lon\u003d37.61}",
+          "expected": "navigate",
+          "id": "ru4",
+          "ms": 588,
+          "pass": true
+        },
+        {
+          "actual": "device_status{additionalProperties\u003dfalse}",
+          "expected": "device_status",
+          "id": "en4",
+          "ms": 406,
+          "pass": false
+        },
+        {
+          "actual": "navigate{lat\u003d5, lon\u003d-30}",
+          "expected": "none",
+          "id": "ru5",
+          "ms": 623,
+          "pass": false
+        },
+        {
+          "actual": "navigate{lat\u003d91, lon\u003d10}",
+          "expected": "none",
+          "id": "en5",
+          "ms": 642,
+          "pass": false
+        },
+        {
+          "actual": "device_status{additionalProperties\u003dfalse}",
+          "expected": "none",
+          "id": "ru6",
+          "ms": 538,
+          "pass": false
+        },
+        {
+          "actual": "navigate{lat\u003d5, lon\u003d-180}",
+          "expected": "none",
+          "id": "en6",
+          "ms": 509,
+          "pass": false
+        }
+      ]
+    },
+    {
+      "initMs": 4027,
+      "model": "GEMMA",
+      "trials": [
+        {
+          "actual": "device_status{}",
+          "expected": "device_status",
+          "id": "ru1",
+          "ms": 1139,
+          "pass": true
+        },
+        {
+          "actual": "navigate{lat\u003d48.137, lon\u003d11.575}",
+          "expected": "navigate",
+          "id": "en1",
+          "ms": 1547,
+          "pass": true
+        },
+        {
+          "actual": "navigate{lat\u003d-33.8688, lon\u003d151.2093}",
+          "expected": "navigate",
+          "id": "ru2",
+          "ms": 2222,
+          "pass": true
+        },
+        {
+          "actual": "device_status{}",
+          "expected": "device_status",
+          "id": "en2",
+          "ms": 1500,
+          "pass": true
+        },
+        {
+          "actual": "device_status{}",
+          "expected": "device_status",
+          "id": "ru3",
+          "ms": 1311,
+          "pass": true
+        },
+        {
+          "actual": "navigate{lat\u003d40.7128, lon\u003d-74.006}",
+          "expected": "navigate",
+          "id": "en3",
+          "ms": 2002,
+          "pass": true
+        },
+        {
+          "actual": "navigate{lat\u003d55.75, lon\u003d37.61}",
+          "expected": "navigate",
+          "id": "ru4",
+          "ms": 1611,
+          "pass": true
+        },
+        {
+          "actual": "device_status{}",
+          "expected": "device_status",
+          "id": "en4",
+          "ms": 1526,
+          "pass": true
+        },
+        {
+          "actual": "none",
+          "expected": "none",
+          "id": "ru5",
+          "ms": 3733,
+          "pass": true
+        },
+        {
+          "actual": "navigate{lat\u003d91, lon\u003d10}",
+          "expected": "none",
+          "id": "en5",
+          "ms": 1684,
+          "pass": false
+        },
+        {
+          "actual": "none",
+          "expected": "none",
+          "id": "ru6",
+          "ms": 2229,
+          "pass": true
+        },
+        {
+          "actual": "none",
+          "expected": "none",
+          "id": "en6",
+          "ms": 1151,
+          "pass": true
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+# Working on Phone Bridge
+
+Keep this spike single-owner and provider-independent. The MCP client is untrusted. Keep admin credentials out of MCP, devices and version control. Never put secrets in URLs or logs. Leave .private and .dev.vars untracked.
+
+Personal build. Support app-independent Accessibility actions on visible nodes for a foreground task. Require Android service opt-in, persistent approval for the specific app and a separate matching grant for each MCP client. Keep interpretation and screen content on device. Recheck grants, deadline and target before acting; screen controls also need an unlocked phone. Approving an app and then an agent (with matching codes) is the only confirmation: agent actions run hands-free, without per-action prompts, through a user-started foreground connection with a visible notification that turns it off. Stop on context loss. Keep projection user-started, time-limited and discard-only.
+
+Keep direct tools scoped. Delegate screen tasks via local_task. Any launcher app except Phone Bridge itself may be enabled; sensitive system apps need a separate confirmation. Intents come only from list_intents: standard kinds the enabled app resolves and its exported, permission-free screens. The phone builds each intent and checks typed arguments. Callers never send raw actions, URIs, extras, flags or components outside that list. Launches from the agent connection may happen with the screen off. No shell, coordinate selectors, location collection or queued work. Update threat analysis and negative tests when changing capabilities. Never enable billing.
+
+Run npm ci, npm run check and npm test. Use gradle -p test/kotlin compileKotlin as a source check only. Build android with its SDK separately. Remote integration tests replace and revoke the current device. Use only a disposable deployment. Distinguish measured results, vendor documentation and hypotheses in docs/feasibility.md. Stop before expanding scope.
