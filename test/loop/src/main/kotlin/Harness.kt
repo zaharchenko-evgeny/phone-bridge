@@ -150,33 +150,42 @@ val scenarios = listOf(
 fun main(args: Array<String>) = runBlocking {
     val file = File(args[0])
     val only = args.getOrNull(1)
+    val list = scenarios.filter { only == null || it.id == only }
+    // A directory is an exported Laya policy (model-lab/laya/export_bridge.py), a file is a Gemma .litertlm.
+    if (file.isDirectory) return@runBlocking JvmLaya(file).use { laya ->
+        evaluate(list) { s, app -> LayaDriver(laya, app.javaClass.simpleName).let { d -> d to { "laya calls=${d.calls}, model ${d.millis} ms" } } }
+    }
     val cache = File(file.parentFile, "cache-LOOP").apply { mkdirs() }
     Engine(EngineConfig(modelPath = file.absolutePath, backend = Backend.CPU(threadCount = 4),
         maxNumTokens = 2048, cacheDir = cache.absolutePath)).use { engine ->
         engine.initialize()
         val model = JvmGemma(engine)
-        var pass = 0
-        val list = scenarios.filter { only == null || it.id == only }
-        for (s in list) {
-            val app = s.app()
-            val start = System.nanoTime()
-            model.calls = 0
-            val result = AgentLoop().run(s.goal, app, model) { p ->
-                when (p) {
-                    is Progress.Planned -> println("  plan: ${p.plan}")
-                    is Progress.Acting -> println("  ${p.turn}. ${LoopPrompts.describe(p.control)}")
-                    Progress.Checking -> println("  checking…")
-                    is Progress.Finished, is Progress.Verdict -> {}
-                }
-            }
-            val ms = (System.nanoTime() - start) / 1_000_000
-            val truth = app.achieved()
-            // Pass = claimed DONE only when truly achieved, and not DONE when impossible.
-            val ok = if (s.expectDone) result.outcome == Outcome.DONE && truth else result.outcome != Outcome.DONE
-            if (ok) pass++
-            println("${if (ok) "PASS" else "FAIL"} ${s.id}: ${result.outcome} (${result.reason}), truth=$truth, " +
-                "actions=${result.steps.size}, model calls=${model.calls}, ${ms} ms")
-        }
-        println("TOTAL $pass/${list.size}")
+        evaluate(list) { _, _ -> model.calls = 0; LlmDriver(model) to { "model calls=${model.calls}" } }
     }
+}
+
+suspend fun evaluate(list: List<Scenario>, driver: (Scenario, SimApp) -> Pair<Driver, () -> String>) {
+    var pass = 0
+    for (s in list) {
+        val app = s.app()
+        val start = System.nanoTime()
+        val (d, stats) = driver(s, app)
+        val result = AgentLoop().run(s.goal, app, d) { p ->
+            when (p) {
+                is Progress.Planned -> if (p.plan.isNotEmpty()) println("  plan: ${p.plan}")
+                is Progress.Acting -> println("  ${p.turn}. ${LoopPrompts.describe(p.control)}")
+                Progress.Checking -> println("  checking…")
+                is Progress.Verdict -> if (System.getenv("SHOW") != null) println("    >> ${p.answer}")
+                is Progress.Finished -> {}
+            }
+        }
+        val ms = (System.nanoTime() - start) / 1_000_000
+        val truth = app.achieved()
+        // Pass = claimed DONE only when truly achieved, and not DONE when impossible.
+        val ok = if (s.expectDone) result.outcome == Outcome.DONE && truth else result.outcome != Outcome.DONE
+        if (ok) pass++
+        println("${if (ok) "PASS" else "FAIL"} ${s.id}: ${result.outcome} (${result.reason}), truth=$truth, " +
+            "actions=${result.steps.size}, ${stats()}, ${ms} ms")
+    }
+    println("TOTAL $pass/${list.size}")
 }

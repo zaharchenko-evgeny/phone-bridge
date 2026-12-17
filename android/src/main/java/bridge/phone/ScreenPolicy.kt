@@ -4,7 +4,9 @@ data class ScreenTarget(val key: String, val label: String)
 data class ScreenTask(val target: ScreenTarget, val request: String)
 enum class Operation { TAP, FORWARD, BACKWARD, TYPE, BACK }
 // text is set only for TYPE and always comes from the requester, never from the screen or the model.
-data class Control(val op: Operation, val label: String, val selected: Boolean = false, val text: String? = null)
+// kind is the short view class, such as Button or Switch. Laya reads it; the text prompts do not.
+data class Control(val op: Operation, val label: String, val selected: Boolean = false, val text: String? = null,
+                   val kind: String = "")
 
 object ScreenPolicy {
     private val prefix = Regex("""^(?:in|в приложении|в)\s+""", RegexOption.IGNORE_CASE)

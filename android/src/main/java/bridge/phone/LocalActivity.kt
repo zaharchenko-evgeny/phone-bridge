@@ -19,7 +19,7 @@ class LocalActivity : PhoneUi() {
     private val catalog by lazy { ToolCatalog(applicationContext) }
     private val gemma by lazy { Gemma(applicationContext, catalog) }
     private val nano by lazy { Nano(catalog) }
-    private val agent by lazy { LocalAgent(nano, gemma, gemma.supported) }
+    private val agent by lazy { LocalAgent(nano, gemma, gemma.supported, Laya(applicationContext)) }
     /** Android supports Gemini Nano here, but AICore has not downloaded it yet. */
     private var nanoDownloadable = false
     private val voice = VoiceRequest()

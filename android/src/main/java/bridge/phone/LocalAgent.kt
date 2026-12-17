@@ -81,7 +81,9 @@ interface LocalModel {
 class LocalAgent(
     private val nano: LocalModel,
     private val gemma: LocalModel,
-    private val supportsGemma: Boolean
+    private val supportsGemma: Boolean,
+    /** Laya Android drives screen tasks whenever it is installed and enabled. Gemma and Nano stay the fallback. */
+    private val laya: LayaRuntime? = null
 ) {
     private suspend fun fallback() = when {
         !supportsGemma -> Availability.UNSUPPORTED
@@ -100,16 +102,17 @@ class LocalAgent(
      * refuses inference from a background app (AICore error 30, measured on a Pixel), so an installed
      * Gemma, which runs in this process, comes first.
      */
-    suspend fun reasoner(): Pair<LocalModel, Reasoner>? {
+    suspend fun driver(app: String): Driver? {
+        if (laya?.available() == true) return LayaDriver(laya, app)
         val model = when {
             fallback() == Availability.GEMMA -> gemma
             nano.available() -> nano
             else -> return null
         }
-        return model to object : Reasoner {
+        return LlmDriver(object : Reasoner {
             override suspend fun call(system: String, text: String, tools: List<ToolSpec>) = model.call(system, text, tools)
             override suspend fun write(system: String, text: String) = model.write(system, text)
-        }
+        }, model)
     }
 
     suspend fun selectControl(request: String, options: List<Control>, history: List<Control>): Int? {

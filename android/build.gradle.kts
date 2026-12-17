@@ -35,6 +35,7 @@ dependencies {
     implementation("com.google.zxing:core:3.5.4")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.20.1")
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
     implementation("com.google.mlkit:genai-prompt:1.0.0")
     implementation("com.google.mlkit:genai-schema:1.0.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")

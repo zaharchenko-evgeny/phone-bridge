@@ -81,7 +81,7 @@ class AgentLink : Service() {
     private val catalog by lazy { ToolCatalog(applicationContext) }
     private val grants by lazy { Grants(applicationContext, catalog) }
     private val gemma by lazy { Gemma(applicationContext, catalog) }
-    private val agent by lazy { LocalAgent(Nano(catalog), gemma, gemma.supported) }
+    private val agent by lazy { LocalAgent(Nano(catalog), gemma, gemma.supported, Laya(applicationContext)) }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val main = Handler(Looper.getMainLooper())
     private val http = OkHttpClient.Builder().followRedirects(false).pingInterval(30, TimeUnit.SECONDS).build()

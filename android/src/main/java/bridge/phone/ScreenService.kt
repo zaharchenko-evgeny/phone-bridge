@@ -169,7 +169,7 @@ class ScreenService : AccessibilityService() {
                 val label = own.ifEmpty { inner?.first.orEmpty() }
                 val on = node.isSelected || node.isChecked || inner?.second == true
                 fun add(op: Operation, literal: String? = null) {
-                    result.add(Option(Control(op,label,on,literal),node))
+                    result.add(Option(Control(op,label,on,literal,clean(node.className).substringAfterLast('.')),node))
                 }
                 if (node.isEditable) {
                     val variation = node.inputType and InputType.TYPE_MASK_VARIATION
@@ -210,7 +210,7 @@ class ScreenService : AccessibilityService() {
         fun current() = rootInActiveWindow?.takeIf { allowed(it.packageName.toString()) }
         if (agent == null) return shortcut(::current)
         val literals = ScreenPolicy.literals(task.request)
-        val (model, reasoner) = agent.reasoner() ?: return "unavailable"
+        val driver = agent.driver(task.target.label) ?: return "unavailable"
         var last: Snapshot? = null
         val port = object : ScreenPort {
             override suspend fun observe(): Observation? {
@@ -266,7 +266,7 @@ class ScreenService : AccessibilityService() {
         }
         // Node access stays on the main thread. The model runs off it inside Gemma and Nano.
         val report = progress
-        val result = model.session { AgentLoop().run(task.request, port, reasoner) { report?.invoke(it) } }
+        val result = driver.session { AgentLoop().run(task.request, port, driver) { report?.invoke(it) } }
         val final = if (result.outcome == Outcome.DONE && current() == null)
             result.copy(outcome = Outcome.STOPPED, reason = "context lost") else result
         onLoopResult?.invoke(final)

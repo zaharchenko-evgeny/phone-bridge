@@ -40,6 +40,54 @@ interface Reasoner {
     suspend fun write(system: String, text: String): String?
 }
 
+sealed interface Decision {
+    /** One-based menu number. */
+    data class Choose(val number: Int) : Decision
+    data object Reached : Decision
+    data object GiveUp : Decision
+    data object Invalid : Decision
+}
+
+/**
+ * The model behind a screen loop. A language model plans, picks and verifies in text (LlmDriver).
+ * A selector such as Laya Android only scores fixed options (LayaDriver). The loop keeps the limits.
+ */
+interface Driver {
+    /** Keep the runtime loaded across all calls of one task. */
+    suspend fun <T> session(block: suspend () -> T): T = block()
+    /** The goal to pursue and an optional short plan. */
+    suspend fun plan(request: String, o: Observation): Pair<String, List<String>>
+    /** [doneRejected] is true when a check on this same screen found the goal not complete yet. */
+    suspend fun next(goal: String, plan: List<String>, steps: List<Step>, o: Observation, note: String?, doneRejected: Boolean): Decision
+    /** Whether the current screen shows the goal is complete. The loop has already run its own guards. */
+    suspend fun verify(request: String, o: Observation, start: Observation, steps: List<Step>, progress: (Progress) -> Unit): Boolean
+}
+
+class LlmDriver(private val model: Reasoner, private val runtime: LocalModel? = null) : Driver {
+    override suspend fun <T> session(block: suspend () -> T): T = runtime?.session(block) ?: block()
+
+    override suspend fun plan(request: String, o: Observation): Pair<String, List<String>> {
+        val drafted = model.write(LoopPrompts.PLAN, LoopPrompts.plan(request, o))
+        // A restatement helps when the goal and the labels use different languages. The request stays first.
+        val goal = LoopPrompts.restate(drafted)?.takeIf { !it.equals(request, true) }?.let { "$request (meaning: $it)" } ?: request
+        return goal to LoopPrompts.cleanPlan(drafted)
+    }
+
+    override suspend fun next(goal: String, plan: List<String>, steps: List<Step>, o: Observation, note: String?, doneRejected: Boolean): Decision {
+        val call = model.call(LoopPrompts.ACT, LoopPrompts.act(goal, plan, steps, o, note), LoopPrompts.actTools).singleOrNull()
+        return when {
+            call?.name == "goal_reached" && call.args.isEmpty() -> Decision.Reached
+            call?.name == "give_up" && call.args.isEmpty() -> Decision.GiveUp
+            else -> call?.let { ScreenPolicy.choose(o.controls, listOf(it)) }?.takeIf { it > 0 }?.let { Decision.Choose(it) } ?: Decision.Invalid
+        }
+    }
+
+    override suspend fun verify(request: String, o: Observation, start: Observation, steps: List<Step>, progress: (Progress) -> Unit): Boolean {
+        val answer = model.write(LoopPrompts.CHECK, LoopPrompts.check(request, o)) ?: return false
+        return LoopPrompts.verdict(request, answer, o, start).also { progress(Progress.Verdict(answer.take(200), it)) }
+    }
+}
+
 object LoopPrompts {
     private val searchWords = Regex("""(?<![\p{L}\p{N}_])(search|find|look for|найди|поиск|ищи)(?![\p{L}\p{N}_])""", RegexOption.IGNORE_CASE)
     private val navigationWords = Regex("""(?<![\p{L}\p{N}_])(navigate|navigation|directions|drive|route|маршрут|навигац\p{L}*|поехали)(?![\p{L}\p{N}_])""", RegexOption.IGNORE_CASE)
@@ -154,6 +202,19 @@ object LoopPrompts {
             .distinct().take(2)
     }
 
+    /**
+     * An item the goal names that is selected or on now and was not at the start, such as the Timer tab
+     * for "show the Timer tab" or a Dark theme switch. Evidence for a selector model that cites none.
+     */
+    fun reached(goal: String, now: Observation, start: Observation): String? {
+        val g = words(goal)
+        fun on(o: Observation) = o.controls.filter { it.selected }.map { it.label } +
+            o.text.filter { it.endsWith(" [on]") }.map { it.removeSuffix(" [on]") }
+        val before = on(start).map { it.lowercase() }.toSet()
+        return on(now).firstOrNull { label -> label.lowercase() !in before &&
+            words(label).let { w -> w.isNotEmpty() && w.size <= 3 && w.all { it in g } } }
+    }
+
     /** An offered button that performs the goal's own verb, such as Start for "start the stopwatch". */
     fun pending(goal: String, o: Observation): String? {
         val asked = verbs.filter { group -> group.any { it in words(goal) } }
@@ -169,16 +230,8 @@ object LoopPrompts {
         if (!done || cited.length < 2 || cited == "none") return false
         // A suggestion or search field containing the name is not a place details page.
         if (wantsDetails(goal)) {
-            val detailEvidence = Regex("""(?<![\p{L}\p{N}_])(?:reviews?|website|call|save|share|overview|отзывы|сайт|позвонить|сохранить|поделиться|bewertungen|website|anrufen)(?![\p{L}\p{N}_])""", RegexOption.IGNORE_CASE)
-            val visible = (now.text + now.controls.map { it.label }).joinToString(" ")
-            if (!detailEvidence.containsMatchIn(visible)) return false
-            // Cities can be supplied as search context without appearing in the place title.
-            val requested = ScreenPolicy.literals(goal).map {
-                it.split(Regex("""\s+(?:in|в)\s+""",RegexOption.IGNORE_CASE),limit=2).first()
-            }
-            if (requested.isEmpty() || requested.none { value ->
-                now.text.any { it.contains(value, true) }
-            }) return false
+            if (!detailsShown(goal, now, start)) return false
+            val requested = requestedPlaces(goal)
             // Maps may expose the detail actions as buttons and the place title as text.
             // Require multiple distinct detail controls when using the title as evidence.
             if (!detailEvidence.containsMatchIn(cited)) {
@@ -205,6 +258,24 @@ object LoopPrompts {
         return shown.map { it.lowercase() }.any { it == cited && it !in before }
     }
 
+    private val detailEvidence = Regex("""(?<![\p{L}\p{N}_])(?:reviews?|website|call|save|share|overview|отзывы|сайт|позвонить|сохранить|поделиться|bewertungen|website|anrufen)(?![\p{L}\p{N}_])""", RegexOption.IGNORE_CASE)
+    // Cities can be supplied as search context without appearing in the place title.
+    private fun requestedPlaces(goal: String) = ScreenPolicy.literals(goal).map {
+        it.split(Regex("""\s+(?:in|в)\s+""",RegexOption.IGNORE_CASE),limit=2).first()
+    }
+
+    /**
+     * For a place-details goal: detail actions are visible and the screen text names the requested place.
+     * Any other goal passes. A selector model without cited evidence relies on this check alone.
+     */
+    fun detailsShown(goal: String, now: Observation, start: Observation): Boolean {
+        if (!wantsDetails(goal)) return true
+        val visible = (now.text + now.controls.map { it.label }).joinToString(" ")
+        if (!detailEvidence.containsMatchIn(visible)) return false
+        val requested = requestedPlaces(goal)
+        return requested.isNotEmpty() && requested.any { value -> now.text.any { it.contains(value, true) } }
+    }
+
     fun restate(raw: String?): String? = raw.orEmpty().lines().map { it.trim().trimStart('*', ' ') }
         .firstOrNull { it.uppercase().startsWith("GOAL:") }?.substringAfter(':')
         ?.filterNot { it.isISOControl() || it.category == CharCategory.FORMAT }?.trim()?.take(100)?.takeIf { it.isNotEmpty() }
@@ -221,7 +292,10 @@ class AgentLoop(
     private val maxRejections: Int = 2,
     private val maxInvalid: Int = 2
 ) {
-    suspend fun run(request: String, screen: ScreenPort, model: Reasoner, progress: (Progress) -> Unit = {}): LoopResult {
+    suspend fun run(request: String, screen: ScreenPort, model: Reasoner, progress: (Progress) -> Unit = {}): LoopResult =
+        run(request, screen, LlmDriver(model), progress)
+
+    suspend fun run(request: String, screen: ScreenPort, driver: Driver, progress: (Progress) -> Unit = {}): LoopResult {
         val steps = mutableListOf<Step>()
         var plan = emptyList<String>()
         fun finish(outcome: Outcome, reason: String): LoopResult {
@@ -230,28 +304,31 @@ class AgentLoop(
         }
         var seen = screen.observe() ?: return finish(Outcome.STOPPED, "target not available")
         val initial = seen
-        val drafted = model.write(LoopPrompts.PLAN, LoopPrompts.plan(request, seen))
-        plan = LoopPrompts.cleanPlan(drafted)
-        // A restatement helps when the goal and the labels use different languages. The request stays first.
-        val goal = LoopPrompts.restate(drafted)?.takeIf { !it.equals(request, true) }?.let { "$request (meaning: $it)" } ?: request
+        val (goal, drafted) = driver.plan(request, seen)
+        plan = drafted
         progress(Progress.Planned(plan))
         var note: String? = null
         var rejections = 0
         var invalid = 0
+        var rejectedOn: Observation? = null
         while (true) {
-            val calls = model.call(LoopPrompts.ACT, LoopPrompts.act(goal, plan, steps, seen, note), LoopPrompts.actTools)
+            val decision = driver.next(goal, plan, steps, seen, note, rejectedOn == seen)
             note = null
-            val call = calls.singleOrNull()
-            when {
-                call?.name == "goal_reached" && call.args.isEmpty() -> {
-                    if (verify(request, seen, initial, model, progress)) return finish(Outcome.DONE, "verified")
+            when (decision) {
+                Decision.Reached -> {
+                    if (verify(request, seen, initial, steps, driver, progress)) return finish(Outcome.DONE, "verified")
+                    rejectedOn = seen
                     if (++rejections > maxRejections) return finish(Outcome.FAILED, "completion not confirmed")
                     note = "A check found the goal is not visible on the screen yet. Continue with the next action."
                 }
-                call?.name == "give_up" && call.args.isEmpty() -> return finish(Outcome.FAILED, "model gave up")
-                else -> {
-                    val number = call?.let { ScreenPolicy.choose(seen.controls, listOf(it)) }
-                    if (number == null || number == 0) {
+                Decision.GiveUp -> return finish(Outcome.FAILED, "model gave up")
+                Decision.Invalid -> {
+                    if (++invalid > maxInvalid) return finish(Outcome.FAILED, "no valid decision")
+                    note = "Your last answer was not a valid menu number. Call exactly one tool."
+                }
+                is Decision.Choose -> {
+                    val number = decision.number
+                    if (number !in 1..seen.controls.size || seen.controls.count { it == seen.controls[number - 1] } != 1) {
                         if (++invalid > maxInvalid) return finish(Outcome.FAILED, "no valid decision")
                         note = "Your last answer was not a valid menu number. Call exactly one tool."
                         continue
@@ -275,20 +352,22 @@ class AgentLoop(
                     steps.add(Step(control, effect))
                     seen = next
                     // Small models rarely announce success on their own. Check after every visible change.
-                    if (ok && effect != NO_CHANGE && verify(request, seen, initial, model, progress))
-                        return finish(Outcome.DONE, "verified after action")
+                    if (ok && effect != NO_CHANGE) {
+                        if (verify(request, seen, initial, steps, driver, progress)) return finish(Outcome.DONE, "verified after action")
+                        rejectedOn = seen
+                    }
                 }
             }
         }
     }
 
-    private suspend fun verify(goal: String, seen: Observation, start: Observation, model: Reasoner, progress: (Progress) -> Unit): Boolean {
+    private suspend fun verify(goal: String, seen: Observation, start: Observation, steps: List<Step>, driver: Driver,
+                               progress: (Progress) -> Unit): Boolean {
         progress(Progress.Checking)
         val pending = LoopPrompts.pending(goal, seen)
         if (pending != null && !(LoopPrompts.wantsDetails(goal) &&
             pending.lowercase() in setOf("search","поиск","suchen"))) return false
-        val answer = model.write(LoopPrompts.CHECK, LoopPrompts.check(goal, seen)) ?: return false
-        return LoopPrompts.verdict(goal, answer, seen, start).also { progress(Progress.Verdict(answer.take(200), it)) }
+        return driver.verify(goal, seen, start, steps, progress)
     }
 
     companion object {

@@ -23,7 +23,7 @@ class MainActivity : PhoneUi(), AgentLink.Ui {
     companion object { const val CLOUDFLARE = "https://api.cloudflare.com" }
     private val catalog by lazy { ToolCatalog(applicationContext) }
     private val gemma by lazy { Gemma(applicationContext, catalog) }
-    private val agent by lazy { LocalAgent(Nano(catalog), gemma, gemma.supported) }
+    private val agent by lazy { LocalAgent(Nano(catalog), gemma, gemma.supported, Laya(applicationContext)) }
     private val grants by lazy { Grants(applicationContext, catalog) }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var ready = false
