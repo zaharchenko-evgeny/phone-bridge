@@ -149,3 +149,9 @@ The five Android unit tests cover preference for a ready Nano, runtime loss, mis
 On a fresh AOSP ARM64 emulator (6 GiB RAM, no AICore), the app presented one install button. A real HTTPS download completed and passed size and SHA-256 verification. Updating to the final debug APK retained the 2,481,831,936-byte model. With Wi-Fi and mobile data disabled and no default network, a cold start selected Gemma automatically. The status example returned the disabled Maps state. The navigation example was denied before opt-in. After opt-in it displayed 55.75, 37.61 and respected cancellation. The local grant survived force-stop and restart. The external agent screen still showed its grant unchecked. Requests with latitude 91 or no coordinates produced no launch prompt.
 
 The emulator had no working Nano client. Nano inference, a real Maps launch, old physical devices, performance and memory limits remain unverified. The installed model is private to Phone Bridge and is removed when its app data is cleared.
+
+## Always on
+
+**Measured on an Android 15 ARM64 emulator, 2026-12-17.** With the screen off and a swipe-only keyguard, starting WakeActivity turned the screen on and dismissed the keyguard; the previous app returned to focus. With the setting on, Accessibility enabled and the screen timeout at 15 s, the overlay window carried KEEP_SCREEN_ON and PowerManager held a screen wake lock attributed to Phone Bridge; the screen stayed awake after 25 s. With the service off, or with the release logic and no running agent connection, the screen slept after the timeout. For the connected case the build was temporarily patched to skip the connection check, because the emulator has no paired gateway.
+
+**Not measured.** A full remote screen task with the screen off, Smart Lock trust on a physical Pixel, and battery use.

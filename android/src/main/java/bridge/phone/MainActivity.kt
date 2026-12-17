@@ -95,6 +95,10 @@ class MainActivity : PhoneUi(), AgentLink.Ui {
             if (on) AgentLink.start(this) else AgentLink.stop(this)
         }
         box.label("Stays connected in the background. Turn it off here or from the notification.", 14f)
+        box.toggle("Always on", AlwaysOn.enabled(this)).setOnCheckedChangeListener { _, on -> AlwaysOn.set(this, on) }
+        box.label("While agents are connected, the screen stays on and wakes for screen tasks, so agents can use " +
+            "app controls hands-free. Uses more battery. A secure lock still blocks screen tasks; Smart Lock can keep " +
+            "the phone unlocked, for example in your car.", 14f)
         val invite = body.panel(true)
         invite.label("Connect an agent", 22f)
         invite.label("Copy the link or show the QR code and add it as an MCP server in your agent. Then allow it here.")
