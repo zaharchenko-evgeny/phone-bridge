@@ -179,13 +179,36 @@ Phone Bridge can drive screen tasks with [Laya Android](https://huggingface.co/B
 | Clock: show the Timer tab | done, 1 action, 10.2 s | done, 1 action, 10.5 s |
 | Clock: start the stopwatch | done, 2 actions, 11.9 s | done, 2 actions, 12.8 s |
 | Clock: запусти секундомер | done, 2 actions, 12.5 s | done, 2 actions, 12.0 s |
-| Settings: turn on Dark theme | done, 2 actions, 7.5 s | done, 2 actions, 13.5 s |
+| Settings: turn on Dark theme | reported done, 2 actions, 7.5 s (false: see below) | done, 2 actions, 13.5 s (not rechecked) |
 | Settings: open Battery settings | done, 2 actions, 6.1 s | done, 2 actions, 12.0 s |
 | Files: search for «Download» | done, 2 actions, 5.2 s | action limit, 12 actions, 55.1 s |
 | Clock: send a message to Bob | not done (context lost, 0 actions, 3.2 s) | not done (action limit, 12 actions, 64.0 s) |
 | Peak app PSS | 593–619 MB | 1.49–1.53 GB |
 
 Laya's first run in a process took 4.2 s to verify and open the model; later runs 1.1–2.6 s. Model time per task was 0.3–4.0 s for 1–3 calls. Contacts was not enabled for screen controls, so both backends returned not_allowed there. Times include the loop's screen-settling delays.
+
+**Element names, 2026-12-17.** The first build named a row by its first child text and offered at most 24 elements. Laya was trained on other names ([candidates.py](https://github.com/Byun11/laya-android/blob/main/src/candidates.py), vendor code): an element's own text, description or hint, else its descendant texts joined up to 60 characters, with `on` for a checked state and `selected` for selection. DroidRun falls back to the resource id when an element has no text. The phone now does the same: a row keeps its first text as its title for the goal checks and the text prompts, and Laya reads the title with the rest of the child texts ("Battery 100%"). An element with no text is named by its readable resource id ("layers" for `layers_fab`). Laya may see up to 48 elements. It does not repeat an action that changed nothing since the screen last changed, an action it already chose on the same screen, or the tap it made two steps before after another tap.
+
+Richer names made Laya surer of DONE too early, such as 0.88 after opening Display for "turn on Dark theme". A DONE probability now counts only when no offered element is named by the goal, no switch the goal turns on is still off, and a word of the goal is on the screen (a goal in another script than the screen is exempt).
+
+**Measured on the emulator, 2026-12-17, 15 tasks in Settings, Clock, Files, Calendar and Messaging.** Same model and emulator; the night mode was read after each Dark theme task.
+
+| Task | Before | After |
+|---|---|---|
+| Settings: turn on Dark theme | false done: opened the Dark theme page, night mode stayed off | done, 3 actions, night mode on |
+| Settings: включи тёмную тему | no valid decision | done, 3 actions, night mode on |
+| Settings: open Battery settings | done | done |
+| Settings: open Wi-Fi settings | left the app (Search) | left the app (Internet page) |
+| Settings: show the Android version | no valid decision | not done (left the app after 7 actions) |
+| Clock: show the Timer tab / start the stopwatch / запусти секундомер | done, done, done | done, done, done |
+| Clock: add a new alarm | alternated, failed | no valid decision after 10 actions |
+| Files: search for «Download» | done | done |
+| Files: open the Downloads folder | alternated, failed | done, 4 actions |
+| Calendar: create a new event / switch to month view | action limit, action limit | action limit, action limit |
+| Messaging: start a new conversation | app not in front | app not in front |
+| Clock: send a message to Bob | not done | not done |
+
+Before: 5 of 15 done and 1 false done. After: 8 of 15 done and no false done. Times stayed 4–11 s per finished task, peak PSS about 600 MB. In month view Laya's DONE stayed at 0.35–0.43, under the threshold, so the task ran to the limit. One intermediate build counted DONE from 0.3; it ended "show the Android version" on the Date & time page at 0.45, so the threshold stayed 0.5. On the simulated screens Laya now passes 10 of 12 (was 9): Dark theme behind a scroll passes; the Russian stopwatch (DONE 0.35) and the 1-minute timer still fail.
 
 **Completion.** Laya rarely ranks DONE first, and its yes/no question answered yes on almost every screen, so it is not used. The DONE probability separates finished from unfinished screens better, but not cleanly. The driver counts a goal done when DONE reaches 0.5, when an element the goal names became selected, when the option Laya chose became selected and DONE is at least 0.05, when the typed search text appears in new results, or, for a place lookup, when the details page shows detail actions and the requested name. The loop's existing guard still rejects a screen that offers the goal's own verb, such as Start. These rules are hypotheses tuned on a few synthetic and emulator screens.
 

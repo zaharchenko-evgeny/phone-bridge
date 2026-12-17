@@ -140,41 +140,55 @@ class ScreenService : AccessibilityService() {
     private fun clean(value: CharSequence?) = value?.toString()
         ?.filterNot { it.isISOControl() || it.category == CharCategory.FORMAT }?.trim()?.take(48).orEmpty()
 
-    /** The first child text of a container, up to 3 levels down, and whether a child switch is on. */
-    private fun inner(node: Node): Pair<String, Boolean> {
-        var title = ""
+    private fun own(node: Node) = clean(node.text ?: node.contentDescription ?: node.hintText)
+
+    /**
+     * Descendant texts of a container in reading order, joined up to 60 characters, and whether a child switch
+     * is on. List rows are often clickable containers whose meaning lives in child texts, such as "Battery 85%".
+     */
+    private fun inner(node: Node): Triple<Pair<String, String>, Boolean, Boolean> {
+        val parts = mutableListOf<String>()
         var checked = false
+        var checkable = false
+        var visited = 0
         fun walk(n: Node, depth: Int) {
-            if (depth > 3) return
-            for (i in 0 until n.childCount.coerceAtMost(12)) {
+            if (depth > 6) return
+            for (i in 0 until n.childCount.coerceAtMost(16)) {
+                if (++visited > 60) return
                 val c = n.getChild(i) ?: continue
+                if (c.isCheckable) checkable = true
                 if (c.isCheckable && c.isChecked) checked = true
-                if (title.isEmpty() && !c.isEditable && !c.isPassword) title = clean(c.text ?: c.contentDescription)
+                if (!c.isEditable && !c.isPassword && parts.sumOf { it.length + 1 } < ElementName.LIMIT)
+                    own(c).takeIf { it.isNotEmpty() }?.let(parts::add)
                 walk(c, depth + 1)
             }
         }
         walk(node, 1)
-        return title to checked
+        return Triple(ElementName.split(parts), checked, checkable)
     }
 
-    private fun snapshot(root: Node, literals: List<String>, back: Boolean): Snapshot {
+    private fun snapshot(root: Node, literals: List<String>, back: Boolean, limit: Int = 24): Snapshot {
         val result = mutableListOf<Option>()
         val text = mutableListOf<String>()
-        var remaining = 240
+        var remaining = limit * 10
         fun walk(node: Node, depth: Int) {
-            if (--remaining < 0 || depth > 16 || result.size >= 24 || node.packageName != active ||
+            if (--remaining < 0 || depth > 16 || result.size >= limit || node.packageName != active ||
                 node.windowId != root.windowId || node.isPassword ||
                 (Build.VERSION.SDK_INT >= 34 && node.isAccessibilityDataSensitive)) return
             if (node.isVisibleToUser && node.isEnabled) {
                 val actions = node.actionList.map { it.id }
-                val own = clean(node.contentDescription ?: node.hintText ?: if (node.isEditable) null else node.text)
-                // List rows are often clickable containers whose title is in a child text, such as
-                // "Battery" in Settings or "Use Dark theme" next to a switch. Name them by that title.
-                val inner = if (own.isEmpty() && node.isClickable && !node.isEditable) inner(node) else null
-                val label = own.ifEmpty { inner?.first.orEmpty() }
-                val on = node.isSelected || node.isChecked || inner?.second == true
+                // A field's text is what was typed, so a field is named by its hint or description.
+                val own = if (node.isEditable) clean(node.hintText ?: node.contentDescription) else own(node)
+                // A clickable row is named by its child texts, such as "Use Dark theme" next to a switch. A list
+                // is named by its first items. An element with no text at all falls back to its resource id.
+                val inner = if (own.isEmpty() && (node.isClickable || node.isScrollable) && !node.isEditable) inner(node) else null
+                val label = own.ifEmpty { inner?.first?.first.orEmpty() }.ifEmpty { ElementName.fromId(node.viewIdResourceName) }
+                val detail = if (own.isEmpty()) inner?.first?.second.orEmpty() else ""
+                val checked = node.isChecked || (node.isClickable && inner?.second == true)
+                val checkable = node.isCheckable || (node.isClickable && inner?.third == true)
+                val on = node.isSelected || checked
                 fun add(op: Operation, literal: String? = null) {
-                    result.add(Option(Control(op,label,on,literal,clean(node.className).substringAfterLast('.')),node))
+                    result.add(Option(Control(op,label,on,literal,clean(node.className).substringAfterLast('.'),checked,detail,checkable),node))
                 }
                 if (node.isEditable) {
                     val variation = node.inputType and InputType.TYPE_MASK_VARIATION
@@ -184,7 +198,7 @@ class ScreenService : AccessibilityService() {
                 }
                 val clickable = node.isClickable && label.isNotEmpty() && Node.ACTION_CLICK in actions
                 if (clickable) add(Operation.TAP)
-                if (clickable && inner != null) {
+                if (clickable && !inner?.first?.first.isNullOrEmpty()) {
                     // The row is one control. Its switch state is state text, so turning it on is visible
                     // evidence. Its child texts are not repeated as state.
                     if (on && text.size < 24) "$label [on]".takeIf { t -> text.none { it.equals(t, true) } }?.let(text::add)
@@ -201,7 +215,7 @@ class ScreenService : AccessibilityService() {
                 }
             }
             for (i in 0 until node.childCount.coerceAtMost(80)) {
-                if (remaining <= 0 || result.size >= 24) break
+                if (remaining <= 0 || result.size >= limit) break
                 node.getChild(i)?.let { walk(it,depth+1) }
             }
         }
@@ -224,7 +238,7 @@ class ScreenService : AccessibilityService() {
                 var previous: Snapshot? = null
                 repeat(4) {
                     val root = current() ?: return null
-                    val snap = snapshot(root,literals,true)
+                    val snap = snapshot(root,literals,true,driver.limit)
                     if (previous?.observation == snap.observation) { last = snap; return snap.observation }
                     previous = snap
                     delay(250)
@@ -235,7 +249,7 @@ class ScreenService : AccessibilityService() {
             override suspend fun perform(number: Int, seen: Observation): Boolean? {
                 val before = last?.takeIf { it.observation == seen } ?: return null
                 val fresh = current()?.takeIf { it.windowId == before.window } ?: return null
-                val choices = snapshot(fresh,literals,true)
+                val choices = snapshot(fresh,literals,true,driver.limit)
                 if (!ScreenPolicy.stable(number,seen.controls,choices.observation.controls)) return null
                 val (choice,node) = choices.options[number-1]
                 if (!LoopPrompts.actionAllowed(task.request, choice)) return null

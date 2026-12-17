@@ -250,8 +250,9 @@ object LayaInput {
             val kind = c.kind.ifEmpty { when (c.op) { Operation.TYPE -> "EditText"; Operation.TAP -> "Button"; else -> "View" } }
             val flags = listOfNotNull(
                 "edit".takeIf { c.op == Operation.TYPE }, "scroll".takeIf { scroll },
-                (if (toggles.containsMatchIn(kind)) "on" else "selected").takeIf { c.selected })
-            out.add(LayaCandidate((listOf(c.label.take(40).ifEmpty { "-" }, "($kind)") + flags).joinToString(" "), same))
+                // Reference flags: on is the checked state, selected is selection, such as the current tab.
+                (if (c.checked || toggles.containsMatchIn(kind)) "on" else "selected").takeIf { c.selected })
+            out.add(LayaCandidate((listOf(c.fullName.take(40).ifEmpty { "-" }, "($kind)") + flags).joinToString(" "), same))
             i += same.size
         }
         return out
@@ -281,7 +282,7 @@ object LayaInput {
 
     /** A step as the reference history writes it: CLICK <label>, INPUT_TEXT "<text>", SCROLL_DOWN … */
     fun history(control: Control) = when (control.op) {
-        Operation.TAP -> "CLICK " + control.label
+        Operation.TAP -> "CLICK " + control.fullName
         Operation.TYPE -> "INPUT_TEXT \"${control.text}\""
         Operation.FORWARD -> "SCROLL_DOWN"
         Operation.BACKWARD -> "SCROLL_UP"
@@ -309,6 +310,8 @@ class LayaDriver(
 ) : Driver {
     private var cached: Pair<Key, LayaScores>? = null
     private data class Key(val goal: String, val history: List<String>, val candidates: List<String>)
+    // The reference model saw a median of 15 and a 99th percentile of 65 elements per screen.
+    override val limit = 48
     var calls = 0
         private set
     var millis = 0L
@@ -343,13 +346,21 @@ class LayaDriver(
         val candidates = LayaInput.candidates(o.controls)
         if (candidates.isEmpty() && o.controls.none { it.op == Operation.BACK }) return Decision.GiveUp
         val s = scores(goal, steps, candidates)
-        if (!doneRejected && (s.operations["DONE"] ?: 0.0) >= DONE_THRESHOLD) return Decision.Reached
+        if (!doneRejected && (s.operations["DONE"] ?: 0.0) >= DONE_THRESHOLD && open(goal, o) == null && shown(goal, o))
+            return Decision.Reached
         // A selected tab or a switch that is already on is where the task is, not a step. An action that
         // changed nothing is not repeated, because the same input gives the same choice.
-        val stale = steps.lastOrNull()?.takeIf { it.effect == AgentLoop.NO_CHANGE || it.effect == AgentLoop.FAILED_ACTION }?.control
+        // All actions that changed nothing since the screen last changed are out, or Laya cycles among them.
+        val stale = steps.takeLastWhile { it.effect == AgentLoop.NO_CHANGE || it.effect == AgentLoop.FAILED_ACTION }
+            .map { it.control }.toSet()
+        // Tapping A, then B, then A again undoes the last tap, such as Start and Pause on a stopwatch or two
+        // items that open each other. The element tapped two steps ago does not compete right after another tap.
+        val undo = steps.takeLast(2).takeIf { it.size == 2 && it.all { s -> s.control.op == Operation.TAP } &&
+            !same(it[0].control, it[1].control) }?.first()?.control
         // Actions the phone would refuse for this goal, such as navigation during a place lookup, never compete.
-        fun usable(i: Int) = o.controls[i].let { c -> c != stale && !(c.op == Operation.TAP && c.selected) &&
-            LoopPrompts.actionAllowed(goal, c) }
+        val looped = tried[o.signature].orEmpty()
+        fun usable(i: Int) = o.controls[i].let { c -> c !in stale && c !in looped && !(c.op == Operation.TAP && c.selected) &&
+            !(undo != null && same(c, undo)) && LoopPrompts.actionAllowed(goal, c) }
         fun entries(op: Operation) = candidates.indices.filter { c -> candidates[c].entries.any { o.controls[it].op == op && usable(it) } }
         // Only operations this screen can carry out compete. Opening apps, Home and long presses are outside a task.
         val usable = buildMap<String, List<Int>> {
@@ -361,7 +372,7 @@ class LayaDriver(
         val back = o.controls.indexOfFirst { it.op == Operation.BACK }.takeIf { it >= 0 && usable(it) } ?: -1
         val options = s.operations.filterKeys { it in usable || (it == "BACK" && back >= 0) }
         val op = options.maxByOrNull { it.value }?.key ?: return Decision.GiveUp
-        if (op == "BACK") return Decision.Choose(back + 1)
+        if (op == "BACK") return Decision.Choose(back + 1).also { remember(o, back) }
         val wanted = when (op) {
             "CLICK" -> Operation.TAP; "INPUT_TEXT" -> Operation.TYPE
             "SCROLL_DOWN" -> Operation.FORWARD; else -> Operation.BACKWARD
@@ -371,8 +382,38 @@ class LayaDriver(
         val typed = steps.mapNotNull { it.control.text.takeIf { _ -> it.control.op == Operation.TYPE } }.toSet()
         val entry = candidates[target].entries.filter { o.controls[it].op == wanted && usable(it) }
             .let { e -> e.firstOrNull { o.controls[it].text !in typed } ?: e.first() }
+        remember(o, entry)
         return Decision.Choose(entry + 1)
     }
+
+    private fun remember(o: Observation, index: Int) { tried.getOrPut(o.signature) { mutableSetOf() }.add(o.controls[index]) }
+
+    private fun same(a: Control, b: Control) = a.op == b.op && a.label == b.label && a.kind == b.kind
+
+    private val cyrillic = Regex("\\p{IsCyrillic}")
+    private val filler = setOf("the", "a", "an", "to", "of", "in", "on", "for", "and", "my", "show", "open", "turn", "switch",
+        "start", "go", "find", "view", "screen", "page", "settings", "app", "please", "new")
+
+    /**
+     * Laya's DONE probability also counts only when a word of the goal is on the screen, such as Downloads for
+     * "open the Downloads folder". It reached 0.51 on the Wallpaper page for "show the Android version". A goal in
+     * another script than the screen, such as Russian on an English phone, has no words to find and is exempt.
+     */
+    private fun shown(goal: String, o: Observation): Boolean {
+        val screen = o.text + o.controls.map { it.fullName }
+        if (cyrillic.containsMatchIn(goal) != screen.any { cyrillic.containsMatchIn(it) }) return true
+        val g = goal.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length >= 3 && it !in filler }
+        if (g.isEmpty()) return true
+        val w = screen.flatMap { it.lowercase().split(Regex("[^\\p{L}\\p{N}]+")) }.toSet()
+        return g.any { it in w || (it.length > 4 && w.any { x -> x.startsWith(it.dropLast(1)) }) }
+    }
+
+    /** Something the goal names is still to do here: an offered row it names, or a switch it turns on that is off. */
+    private fun open(goal: String, o: Observation) = LoopPrompts.named(goal, o).firstOrNull() ?: LoopPrompts.switchOff(goal, o)
+
+    // What was chosen on each screen. The same choice on the same screen again is a loop, such as Today,
+    // December and Month in turn in a calendar, so it does not compete.
+    private val tried = mutableMapOf<String, MutableSet<Control>>()
 
     override suspend fun verify(request: String, o: Observation, start: Observation, steps: List<Step>,
                                 progress: (Progress) -> Unit): Boolean {
@@ -382,7 +423,9 @@ class LayaDriver(
         if (LoopPrompts.wantsDetails(request)) return LoopPrompts.detailsShown(request, o, start).also {
             progress(Progress.Verdict("details page", it))
         }
-        val done = p >= DONE_THRESHOLD || LoopPrompts.reached(request, o, start) != null ||
+        // A row the goal names is still offered, such as Dark theme on the Display page: not done yet, however
+        // sure Laya is. A row named "Display Dark theme, font size" looks finished to it.
+        val done = (p >= DONE_THRESHOLD && open(request, o) == null && shown(request, o)) || LoopPrompts.reached(request, o, start) != null ||
             (p >= SELECTED_FLOOR && LayaInput.selectedByLastStep(o, steps)) || LayaInput.searched(request, o, start, steps)
         progress(Progress.Verdict("Laya DONE %.2f".format(java.util.Locale.ROOT, p), done))
         return done
@@ -390,9 +433,10 @@ class LayaDriver(
 
     companion object {
         /**
-         * Laya rarely ranks DONE first. Its probability was 0.26–0.88 on finished synthetic screens and up
-         * to 0.25 on unfinished ones, so it counts only when high; named selections and search results
-         * cover the rest (docs/feasibility.md, Laya Android).
+         * Laya rarely ranks DONE first. Its probability was 0.26–0.88 on finished synthetic screens and up to
+         * 0.25 on unfinished ones, but 0.45 on an unrelated Settings page for "show the Android version" on the
+         * emulator, so it counts only from 0.5; named selections and search results cover the rest
+         * (docs/feasibility.md, Laya Android).
          */
         const val DONE_THRESHOLD = 0.5
         /**

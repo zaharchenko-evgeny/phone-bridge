@@ -55,6 +55,8 @@ sealed interface Decision {
 interface Driver {
     /** Keep the runtime loaded across all calls of one task. */
     suspend fun <T> session(block: suspend () -> T): T = block()
+    /** How many screen elements one observation offers at most. */
+    val limit: Int get() = 24
     /** The goal to pursue and an optional short plan. */
     suspend fun plan(request: String, o: Observation): Pair<String, List<String>>
     /** [doneRejected] is true when a check on this same screen found the goal not complete yet. */
@@ -213,6 +215,19 @@ object LoopPrompts {
         val before = on(start).map { it.lowercase() }.toSet()
         return on(now).firstOrNull { label -> label.lowercase() !in before &&
             words(label).let { w -> w.isNotEmpty() && w.size <= 3 && w.all { it in g } } }
+    }
+
+    private val switchOn = Regex("""\b(turn on|switch on|enable|activate|включи|включить|активируй)\b""", RegexOption.IGNORE_CASE)
+
+    /**
+     * For a goal that turns something on, an offered switch that is still off and named by the goal, with at
+     * most one other word, such as "Use Dark theme" for "turn on Dark theme". The goal is not reached yet.
+     */
+    fun switchOff(goal: String, o: Observation): String? {
+        if (!switchOn.containsMatchIn(goal)) return null
+        val g = words(goal)
+        return o.controls.firstOrNull { c -> c.op == Operation.TAP && c.checkable && !c.checked &&
+            words(c.label).let { w -> w.isNotEmpty() && w.size <= 4 && w.count { it !in g } <= 1 && w.count { it in g } >= 1 } }?.label
     }
 
     /** An offered button that performs the goal's own verb, such as Start for "start the stopwatch". */
