@@ -170,7 +170,7 @@ object Scenarios {
                 val inner = stringFields(raw)
                 if (inner == null) {
                     problems.add(Problem("bad_args", "Intent argument keys must be text", "$at.args"))
-                } else if (inner.keys.any { key -> parsed.kind.params.none { it.name == key } }) {
+                } else if (parsed.kind.kind != IntentKinds.RAW && inner.keys.any { key -> parsed.kind.params.none { it.name == key } }) {
                     problems.add(Problem("bad_args", "Unexpected argument for the selected intent", "$at.args"))
                 } else {
                     IntentKinds.check(parsed.kind, inner).second?.let { problems.add(it.copy(path = "$at.${it.path}")) }

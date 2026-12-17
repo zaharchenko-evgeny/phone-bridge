@@ -1,9 +1,9 @@
 package bridge.phone
 
-// Intent catalog. Callers never send a raw Intent, action, URI, extra or flag: they name an id from
-// list_intents and pass arguments that are checked against the kind. Ids are "<package>/<kind>" for
-// standard Android actions the app handles, and "<package>/open_screen:<activity>" for an exported
-// screen that this phone found in the app. IntentCatalog builds the Intent for a locally enabled package.
+// Intent catalog. Ids are "<package>/<kind>" for standard Android actions the app handles,
+// "<package>/open_screen:<activity>" for an exported screen that this phone found in the app, and
+// "<package>/intent" for any intent the caller describes (see RawIntent). IntentCatalog builds the
+// Intent for a locally enabled package and always pins it to that package.
 
 enum class ParamType { INT, STRING, CHOICE }
 
@@ -16,7 +16,7 @@ data class IntentRef(val pkg: String, val kind: IntentKind, val screen: String? 
 
 data class IntentKind(val kind: String, val title: String, val params: List<Param> = emptyList(),
                       val effect: String) {
-    fun schema(): Map<String, Any> = mapOf(
+    fun schema(): Map<String, Any> = if (kind == IntentKinds.RAW) RawIntent.schema() else mapOf(
         "type" to "object",
         "properties" to params.associate { p ->
             p.name to when (p.type) {
@@ -36,6 +36,7 @@ data class Problem(val code: String, val message: String, val path: String? = nu
 
 object IntentKinds {
     const val SCREEN = "open_screen"
+    const val RAW = "intent"
     private val PACKAGE = Regex("""[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+""")
     private val PHONE = Regex("""\+?[0-9][0-9 ()-]{1,18}""")
     private val EMAIL = Regex("""[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+""")
@@ -90,6 +91,8 @@ object IntentKinds {
         IntentKind("open_settings", "Open a settings page", listOf(
             Param("page", ParamType.CHOICE, "Settings page", choices = SETTINGS)), "Opens the page. Nothing changes until a control is used."),
         IntentKind(SCREEN, "Open a screen of the app", effect = "Opens an exported screen of the app found on this phone. No data is passed."),
+        IntentKind(RAW, "Start any intent of the app", effect = "Starts the activity, service or broadcast you describe, pinned to this app. " +
+            "list_intents with app set shows the app's declared intent filters. Extras are not declared anywhere; use the app's documentation."),
     ).associateBy { it.kind }
 
     /** Parse an id. Kinds and packages are checked here; whether the app is enabled is checked on the phone. */
@@ -108,6 +111,7 @@ object IntentKinds {
 
     /** Strictly checked arguments, or the first problem. Integers may arrive as whole doubles from JSON. */
     fun check(kind: IntentKind, args: Map<String, Any?>): Pair<Map<String, Any>?, Problem?> {
+        if (kind.kind == RAW) return RawIntent.parse(args).let { (spec, problem) -> spec?.let { mapOf(RAW to it) } to problem }
         val known = kind.params.associateBy { it.name }
         args.keys.firstOrNull { it !in known }?.let {
             return null to Problem("bad_args", "Unknown argument '$it' for ${kind.kind}. Allowed: ${known.keys.ifEmpty { setOf("none") }.joinToString()}", "args.$it")

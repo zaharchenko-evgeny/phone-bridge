@@ -26,6 +26,10 @@
 
 **Build checks.** npm run check, 3 Node tests including the new gateway tools, 36 Android unit tests and assembleDebug passed.
 
+**Measured on the Android 15 emulator (manifest reading only).** ManifestIntents, run from the debug APK's classes with a system context through app_process, read the intent filters of exported components: Settings 256 components, Clock 8 (SET_ALARM and SET_TIMER on HandleSetAlarmApiCalls with its SET_ALARM permission), Messaging 14 (sms:, smsto:, mms: and mmsto: on LaunchConversationActivity), Contacts 19, Dialer 16 (tel: and voicemail:). This image has no Google Maps, so the google.navigation: filter was not seen. Inside the app the same code runs under Phone Bridge's package visibility, which covers launcher apps through the MAIN/LAUNCHER query; that, and starting a `<package>/intent` call end to end, are not measured.
+
+**Hypothesis, not measured.** On Android 13+ an explicit intent to an exported component of an app targeting 13+ must match one of its filters. `open_screen` sends ACTION_MAIN and may be refused for screens whose filters lack MAIN; `<package>/intent` with the declared action avoids that.
+
 **Not measured.** Remote MCP calls of list_intents, call_intent and run_scenario through a deployed gateway and a real OAuth client. Nano in the loop. Physical devices. Long multi-screen tasks. Intent kinds other than Clock ones.
 
 ## Personal build · 0.6

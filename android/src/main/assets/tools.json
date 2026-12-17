@@ -109,7 +109,7 @@
   },
   {
     "name": "list_intents",
-    "description": "List the typed intents of apps the phone owner enabled for this agent, with an id and an argument schema for each. Use an id with call_intent or in run_scenario.",
+    "description": "List intents of apps the phone owner enabled for this agent: typed standard kinds with an argument schema, and <package>/intent for any intent of that app. With app set, also its exported screens and the intent filters (actions, categories, URI patterns, MIME types) declared in its manifest. Use an id with call_intent or in run_scenario.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -127,14 +127,14 @@
   },
   {
     "name": "call_intent",
-    "description": "Launch one intent from list_intents, such as com.android.deskclock/set_timer with args {minutes: 5}. Arguments are checked against the intent's schema. launched means Android accepted it, not that the app finished.",
+    "description": "Launch an intent of an enabled app. Use a typed id from list_intents, such as com.android.deskclock/set_timer with args {minutes: 5}, or <package>/intent with args {action, data, type, categories, component, extras, extra_types, flags, target: activity|service|broadcast}, such as com.google.android.apps.maps/intent with {action: android.intent.action.VIEW, data: google.navigation:q=Berlin}. The intent is always pinned to that app. launched means Android accepted it, not that the app finished.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "intent": {
           "type": "string",
           "maxLength": 160,
-          "description": "An id from list_intents"
+          "description": "An id from list_intents, or <package>/intent for any intent of an enabled app"
         },
         "args": {
           "type": "object",

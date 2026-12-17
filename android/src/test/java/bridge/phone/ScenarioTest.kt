@@ -243,6 +243,41 @@ class ScenarioTest {
         assertEquals(listOf("hour", "minutes"), IntentKinds.all.getValue("set_alarm").schema()["required"])
     }
 
+    @Test fun anyIntentOfAnEnabledAppIsParsed() {
+        val raw = IntentKinds.split("com.google.android.apps.maps/intent")
+        assertEquals(IntentKinds.RAW, raw?.kind?.kind)
+        assertEquals("com.google.android.apps.maps", raw?.pkg)
+        // Navigation by address: a raw URI the app declares, no catalog entry needed.
+        val (nav, problem) = RawIntent.parse(mapOf("action" to "android.intent.action.VIEW", "data" to "google.navigation:q=Berlin+Hbf"))
+        assertNull(problem)
+        assertEquals(RawIntent(action = "android.intent.action.VIEW", data = "google.navigation:q=Berlin+Hbf"), nav)
+        val (full, _) = RawIntent.parse(mapOf("target" to "broadcast", "component" to ".Receiver", "categories" to listOf("c"),
+            "flags" to listOf("FLAG_ACTIVITY_CLEAR_TOP", 4.0), "type" to "text/plain",
+            "extras" to mapOf("s" to "x", "n" to 5.0, "big" to 5_000_000_000.0, "d" to 1.5, "b" to true, "l" to listOf("a", "b"), "i" to listOf(1, 2), "t" to "7"),
+            "extra_types" to mapOf("t" to "long")))
+        assertEquals("broadcast", full?.target)
+        assertEquals(listOf("FLAG_ACTIVITY_CLEAR_TOP", 4), full?.flags)
+        assertEquals(mapOf("s" to RawIntent.Extra("string", "x"), "n" to RawIntent.Extra("int", 5), "big" to RawIntent.Extra("long", 5_000_000_000L),
+            "d" to RawIntent.Extra("double", 1.5), "b" to RawIntent.Extra("boolean", true), "l" to RawIntent.Extra("string_array", listOf("a", "b")),
+            "i" to RawIntent.Extra("int_array", listOf(1, 2)), "t" to RawIntent.Extra("long", 7L)), full?.extras)
+        // Through the catalog check and scenario validation as well.
+        assertNotNull(IntentKinds.check(raw!!.kind, mapOf("data" to "https://wa.me/15550100")).first)
+        val (scenario, problems) = Scenarios.parse("steps: [{ tool: call_intent, args: { intent: com.whatsapp/intent, args: { data: 'https://wa.me/15550100', extras: { k: 1 } } } }]")
+        assertTrue(problems.toString(), problems.isEmpty())
+        assertNotNull(scenario)
+        // Malformed arguments are reported with a path; nothing is restricted by policy.
+        for ((args, path) in listOf(
+            mapOf("shell" to "ls") to "args.shell",
+            mapOf("target" to "provider") to "args.target",
+            mapOf("component" to "a/b") to "args.component",
+            mapOf("flags" to listOf("rm -rf")) to "args.flags",
+            mapOf("extras" to mapOf("x" to mapOf("y" to 1))) to "args.extras.x",
+            mapOf("extras" to mapOf("x" to "a"), "extra_types" to mapOf("x" to "int")) to "args.extras.x",
+            mapOf("extra_types" to mapOf("x" to "int")) to "args.extra_types.x",
+            mapOf("data" to "") to "args.data"))
+            assertEquals(path, RawIntent.parse(args).second?.path)
+    }
+
     @Test fun resultsSerializeAsJson() {
         assertEquals("""{"a":[1,"x\"y",null,true],"b":{}}""", Scenarios.json(mapOf("a" to listOf(1, "x\"y", null, true), "b" to emptyMap<String, Any>())))
         assertEquals("2", Scenarios.json(2.0))

@@ -57,7 +57,7 @@ For local_task the gateway asks for result_version 1. The updated phone returns 
 
 ## Typed intents and scenarios
 
-With a per-client intent grant the phone also advertises three tools. `list_intents` takes an optional `app` (label or package). It returns standard intent ids `<package>/<kind>` with a JSON schema for each kind. Without `app` it also gives the number of screens per app. With `app` it lists up to 80 screens as `<package>/open_screen:<activity>` with their titles and no arguments. `call_intent` takes `intent` and optional `args`, at most 2000 characters in total. `run_scenario` takes one `scenario` string of JSON or YAML, at most 8000 characters. Example:
+With a per-client intent grant the phone also advertises three tools. `list_intents` takes an optional `app` (label or package). It returns standard intent ids `<package>/<kind>` with a JSON schema for each kind. Without `app` it also gives the number of screens per app. With `app` it lists up to 80 screens as `<package>/open_screen:<activity>` with their titles and no arguments. Every enabled app also has `<package>/intent`, which takes any of `target` (activity, service or broadcast; default activity), `action`, `data`, `type`, `categories`, `component` (a class of that app), `extras`, `extra_types` and `flags` (Intent flag names or numbers). With `app` the result also has `filters`: per package, the exported components that declare intent filters, with their actions, categories and data patterns read from the app's manifest. `call_intent` takes `intent` and optional `args`, at most 2000 characters in total. `run_scenario` takes one `scenario` string of JSON or YAML, at most 8000 characters. Example:
 
 ```yaml
 name: tea
@@ -68,6 +68,13 @@ steps:
     args: {app: Clock, goal: start the stopwatch}
     on_error: continue
   - tool: device_status
+```
+
+Navigation by address in Maps, which no standard kind covers:
+
+```yaml
+  - tool: call_intent
+    args: {intent: com.google.android.apps.maps/intent, args: {action: android.intent.action.VIEW, data: "google.navigation:q=Berlin Hbf"}}
 ```
 
 Scenario tools: device_status, list_intents, call_intent, screen_task, local_task and wait. The phone replies `{status, result}`. Statuses: ok, launched, completed, completed_with_errors, failed, invalid and error. An error result has `code`, `message` and, for checks, `path`. Each step reports `status` (ok, error, skipped), `result` or `error`, and `ms`. The gateway gives run_scenario 120 s. Each step adds outcome, duration_ms and nullable goal_achieved. Screen and delegated task rows expose only safe diagnostic fields. A completed scenario may have a null goal_achieved when even one launch lacks verification. A partial failure keeps completed_with_errors inside the report and returns failed at the outer level.
