@@ -35,6 +35,9 @@ class ScreenService : AccessibilityService() {
         fun launch(intent: Intent): Boolean = connected?.let { s ->
             runCatching { s.startActivity(Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess } == true
         val context: android.content.Context? get() = connected
+        /** Always on: a tiny invisible accessibility overlay holds the screen on. Set by [AlwaysOn]. */
+        var keepScreenOn = false
+            set(value) { field = value; connected?.let { s -> s.scope.launch { s.applyKeepOn() } } }
         fun open(activity: android.content.Context): Boolean {
             val clock = ScreenApps(activity).targets().singleOrNull { it.key == TARGET } ?: return false
             return start(activity, ScreenTask(clock, "open Stopwatch"), null, System.currentTimeMillis()+5000, null) {}
@@ -46,11 +49,27 @@ class ScreenService : AccessibilityService() {
     private var session: Job? = null
     private var progress: ((Progress) -> Unit)? = null
     private val apps by lazy { ScreenApps(this) }
-    override fun onServiceConnected() { connected = this }
+    private var keeper: android.view.View? = null
+    override fun onServiceConnected() { connected = this; AlwaysOn.refresh(this); applyKeepOn() }
+    private fun applyKeepOn() {
+        val wm = getSystemService(android.view.WindowManager::class.java) ?: return
+        val want = keepScreenOn && connected === this
+        if (want && keeper == null) {
+            val params = android.view.WindowManager.LayoutParams(1, 1,
+                android.view.WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
+                android.graphics.PixelFormat.TRANSLUCENT)
+            val view = android.view.View(this)
+            if (runCatching { wm.addView(view, params) }.isSuccess) keeper = view
+        } else if (!want) keeper?.let { runCatching { wm.removeView(it) }; keeper = null }
+    }
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
     override fun onInterrupt() { session?.cancel() }
     private fun detach() {
         if (connected === this) connected = null
+        applyKeepOn()
         session?.cancel()
     }
     override fun onUnbind(intent: Intent?): Boolean { detach(); return super.onUnbind(intent) }

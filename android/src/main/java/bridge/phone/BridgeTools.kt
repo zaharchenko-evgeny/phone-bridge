@@ -83,6 +83,8 @@ class BridgeTools(
     private suspend fun screen(task: ScreenTask, requiresDelegation: Boolean = false): ToolResult {
         val target = task.target
         interruption()?.let { return it }
+        AlwaysOn.wake(host())
+        interruption()?.let { return it }
         var loop: LoopResult? = null
         var attempted = 0
         val status = suspendCancellableCoroutine { cont ->

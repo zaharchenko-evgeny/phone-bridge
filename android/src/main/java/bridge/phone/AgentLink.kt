@@ -69,6 +69,7 @@ class AgentLink : Service() {
         private var instance: AgentLink? = null
         private var state = "Access off"
         val connected get() = instance?.socket != null && state == "Gateway connected"
+        val running get() = instance != null
 
         fun start(context: Context) {
             context.startForegroundService(Intent(context, AgentLink::class.java))
@@ -121,12 +122,14 @@ class AgentLink : Service() {
             startForeground(7, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         else startForeground(7, notification)
         instance = this
+        AlwaysOn.refresh(this)
         connect()
         return START_STICKY
     }
 
     override fun onDestroy() {
         if (instance === this) instance = null
+        AlwaysOn.refresh(this)
         close()
         scope.cancel()
         main.removeCallbacksAndMessages(null)
@@ -348,6 +351,8 @@ class AgentLink : Service() {
                 if (!ScreenService.ready) return@launch fail("unavailable","target_unavailable")
                 val target = ScreenPolicy.parse(text,ScreenApps(this@AgentLink).targets().filter { it.key in grants.screens(client) })
                     ?: return@launch fail("denied","permission_denied")
+                AlwaysOn.wake(this@AgentLink)
+                if (!live()) return@launch if (fresh()) fail("denied","permission_denied") else timeout()
                 var loop: LoopResult? = null
                 var attempted = 0
                 val started = ScreenService.start(this@AgentLink,target,agent,expires,{

@@ -34,6 +34,9 @@
                 android:value="Keeps the owner's MCP gateway connection so approved agents can act hands-free"/>
         </service>
         <activity android:name=".AppsActivity" android:exported="false"/>
+        <activity android:name=".WakeActivity" android:exported="false" android:excludeFromRecents="true"
+            android:noHistory="true" android:taskAffinity="" android:launchMode="singleInstance"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"/>
         <activity android:name=".MainActivity" android:exported="false"
             android:configChanges="uiMode|orientation|screenSize|keyboardHidden"/>
         <activity android:name=".LocalActivity" android:exported="true"
