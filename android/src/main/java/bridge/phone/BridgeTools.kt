@@ -41,7 +41,8 @@ class BridgeTools(
                 if (filter != null && entries.isEmpty())
                     ToolResult.fail("not_allowed", "No enabled app matches the filter. Call list_intents without app to see available apps")
                 else ToolResult(true, intents.describe(entries, if (filter != null) emptyMap()
-                    else entries.map { it.pkg }.distinct().associateWith { intents.screens(it).size.coerceAtMost(IntentCatalog.MAX_SCREENS) }))
+                    else entries.map { it.pkg }.distinct().associateWith { intents.screens(it).size.coerceAtMost(IntentCatalog.MAX_SCREENS) })
+                    .apply { if (filter != null) put("filters", entries.map { it.pkg }.distinct().associateWith(intents::filters)) })
             }
             "call_intent" -> {
                 @Suppress("UNCHECKED_CAST")

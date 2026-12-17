@@ -401,6 +401,22 @@ test(
         { status: "launched", app: "com.c" },
         false,
       ],
+      // Any intent of an enabled app reaches the phone unchanged; the phone pins it to the package.
+      [
+        "call_intent",
+        {
+          intent: "com.google.android.apps.maps/intent",
+          args: {
+            action: "android.intent.action.VIEW",
+            data: "google.navigation:q=Berlin",
+            extras: { a: 1, b: ["x"] },
+            flags: ["FLAG_ACTIVITY_CLEAR_TOP"],
+          },
+        },
+        "launched",
+        { status: "launched", app: "Maps", target: "activity" },
+        false,
+      ],
       [
         "call_intent",
         { intent: "com.c/shell" },
