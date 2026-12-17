@@ -158,4 +158,6 @@ The emulator had no working Nano client. Nano inference, a real Maps launch, old
 
 **Measured on an Android 15 ARM64 emulator, 2026-12-17.** With the screen off and a swipe-only keyguard, starting WakeActivity turned the screen on and dismissed the keyguard; the previous app returned to focus. With the setting on, Accessibility enabled and the screen timeout at 15 s, the overlay window carried KEEP_SCREEN_ON and PowerManager held a screen wake lock attributed to Phone Bridge; the screen stayed awake after 25 s. With the service off, or with the release logic and no running agent connection, the screen slept after the timeout. For the connected case the build was temporarily patched to skip the connection check, because the emulator has no paired gateway.
 
-**Not measured.** A full remote screen task with the screen off, Smart Lock trust on a physical Pixel, and battery use.
+**Measured on a Pixel 11 Pro (Android 17), 2026-12-17.** With the gateway connected and Always on switched on in the app, the overlay window carried KEEP_SCREEN_ON and PowerManager held a screen wake lock attributed to Phone Bridge. With a 30 s screen timeout and a pattern lock, the phone stayed awake and unlocked 45 s after the last input.
+
+**Not measured.** A full remote screen task with the screen off, Smart Lock trust, and battery use.
