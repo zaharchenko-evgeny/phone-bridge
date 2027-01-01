@@ -120,11 +120,6 @@ class LocalAgentTest {
         override val tokenizer: LayaTokenizer get() = error("not used")
     }
     private val clock = ScreenTarget("com.clock", "Clock")
-    private val chat = ScreenTarget("com.chat", "Chat")
-    private fun liveFor(vararg on: ScreenTarget) = object : LiveAccess {
-        override fun configured() = on.isNotEmpty()
-        override fun driver(target: ScreenTarget) = if (target in on) LiveDriver("sk-test", "m", target.label) else null
-    }
 
     @Test fun layaAloneRunsScreenTasksAndPlainRequestsWithoutALanguageModel() = runBlocking {
         val missing = Fake(false) { error("must stay idle") }
@@ -133,7 +128,7 @@ class LocalAgentTest {
         assertEquals(Availability.LAYA, agent.availability())
         assertTrue(agent.availability().ready)
         assertTrue(agent.driver(clock) is LayaDriver)
-        agent.warm(clock)
+        agent.warm()
         assertEquals(1, laya.warmed)
         val all = Capability.entries.toSet()
         assertEquals(Action.Timer(5), agent.ask("Set a timer for five minutes", all).second)
@@ -142,20 +137,5 @@ class LocalAgentTest {
         assertNull(agent.ask("Navigate to 98.137, 11.575", all).second)
         assertNull(agent.ask("Do not navigate to 48.137, 11.575", all).second)
         assertNull(agent.ask("Navigate to 48.137, 11.575", setOf(Capability.STATUS)).second)
-    }
-
-    @Test fun cloudModelWorksOnlyInAppsWithLiveOn() = runBlocking {
-        val missing = Fake(false) { error("must stay idle") }
-        val laya = FakeLaya(true)
-        val agent = LocalAgent(missing, missing, true, laya, liveFor(chat))
-        assertTrue(agent.driver(chat) is LiveDriver)
-        assertTrue(agent.driver(clock) is LayaDriver)
-        agent.warm(chat)
-        assertEquals(0, laya.warmed)
-        // No key or no app: nothing ever reaches the cloud driver, even without a local model.
-        assertNull(LocalAgent(missing, missing, true, null, liveFor()).driver(chat))
-        assertNull(LocalAgent(missing, missing, true, null, liveFor(chat)).driver(clock))
-        assertEquals(Availability.INSTALL, LocalAgent(missing, missing, true, null, liveFor()).availability())
-        assertEquals(Availability.LIVE, LocalAgent(missing, missing, true, null, liveFor(chat)).availability())
     }
 }

@@ -20,7 +20,7 @@ class LocalActivity : PhoneUi() {
     private val gemma by lazy { Gemma(applicationContext, catalog) }
     private val nano by lazy { Nano(catalog) }
     private val laya by lazy { Laya(applicationContext) }
-    private val agent by lazy { LocalAgent(nano, gemma, gemma.supported, laya, LiveMode(applicationContext)) }
+    private val agent by lazy { LocalAgent(nano, gemma, gemma.supported, laya) }
     /** Android supports Gemini Nano here, but AICore has not downloaded it yet. */
     private var nanoDownloadable = false
     private val voice = VoiceRequest()
@@ -147,7 +147,6 @@ class LocalActivity : PhoneUi() {
             Availability.GEMMA -> "Gemma"
             Availability.NANO -> "Nano"
             Availability.LAYA -> "Laya"
-            Availability.LIVE -> "Live"
             Availability.INSTALL -> "Setup"
             Availability.UNSUPPORTED -> "Unavailable"
             null -> "Checking…"
@@ -467,16 +466,14 @@ class LocalActivity : PhoneUi() {
             }
             // Let the speech or text dialog return focus before launching.
             val token = ++epoch
-            var loop: LoopResult? = null
             headline.postDelayed({
                 if (visible && token == epoch && unlocked() &&
-                    !ScreenService.start(this,screen,agent,System.currentTimeMillis()+ScreenService.MAX_TASK_MS,null, onLoopResult = { loop = it }) { result ->
+                    !ScreenService.start(this,screen,agent,System.currentTimeMillis()+ScreenService.MAX_TASK_MS,null) { result ->
                         lastOutcome = when (result) {
                             "launched" -> "Goal reached and checked"
                             "expired" -> "Screen task timed out"
                             "denied" -> "Screen task stopped"
-                            // Live reports its own fixed reasons, such as a rejected key.
-                            else -> loop?.reason?.takeIf { "OpenAI" in it } ?: "Goal not reached"
+                            else -> "Goal not reached"
                         }
                         outcomeUntil = SystemClock.elapsedRealtime() + 15000
                         if (visible) render()

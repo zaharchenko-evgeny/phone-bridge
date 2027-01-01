@@ -39,11 +39,13 @@ The first run deploys a randomly named Worker and SQLite-backed Durable Object. 
 2. Allow an app. If you already allowed its direct actions, use **Also allow screen controls**. Turn the app off to revoke both. This grants broad control inside that app, including actions that can change or send data. Use a test account.
 3. Speak or type `In Clock, show the Timer tab`. Use the app's display name. The local model can take up to 12 actions for one goal. For text input, quote the exact words to type.
 
-### Live mode (optional)
+### Let an agent see an app (optional)
 
-In **Agents**, save an OpenAI API key. Then turn on **Live** for single apps in **Apps**. In those apps an OpenAI model works instead of the local one. It can write text itself and do several steps at once, for example `In Messages, tell Anna I will be there at seven`. During a task everything such an app shows is sent to OpenAI, and you pay for the requests. Live is off for every app until you turn it on. Passwords are never read.
-4. For MCP, approve the client with the intended apps. Use `local_task` with `{"text":"In Clock, show the Timer tab"}`. Use [run_scenario](docs/protocol.md) for a sequence of tools. Android evaluates the steps locally.
-5. Locking the phone or leaving the target interrupts subsequent screen actions. **Disconnect** turns off remote access, including direct intents that may otherwise run while locked. **Request capture** is an independent 10-second diagnostic.
+In **Apps**, turn on **Show screen to agents** for single apps. An agent that you connected can then work in them by itself, with its own model: `view_screen` returns the buttons, texts and a screenshot, and `act_on_screen` taps, types, scrolls and swipes, up to 10 actions at once. Phone Bridge needs no model API key for this.
+
+Everything such an app shows goes through your gateway to the agent and its provider. Password fields and other apps' windows are black. The switch is off for every app until you turn it on. Screenshots need Android 11 or newer.
+
+Agents connected before this version do not have these two tools. Connect them again once.
 
 ## Did the phone receive my request?
 

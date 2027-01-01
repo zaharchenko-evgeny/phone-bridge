@@ -71,8 +71,8 @@ fun validateLocal(text: String, calls: List<Proposal>): Action? {
     return action
 }
 
-/** LAYA: only the screen model is installed. LIVE: no local model, but at least one app may use the cloud model. */
-enum class Availability { NANO, GEMMA, LAYA, LIVE, INSTALL, UNSUPPORTED;
+/** LAYA: only the screen model is installed. */
+enum class Availability { NANO, GEMMA, LAYA, INSTALL, UNSUPPORTED;
     /** Whether a task can run now. */
     val ready get() = this != INSTALL && this != UNSUPPORTED
 }
@@ -84,14 +84,6 @@ enum class Capability(val tool: String, val title: String) {
     TIMER("set_timer", "Start timers"),
     STATUS("device_status", "Check status"),
     NAVIGATE("navigate", "Request directions")
-}
-
-/** Access to Live mode. Kept apart from Android so that the choice of model stays testable. */
-interface LiveAccess {
-    /** True when a key is stored and at least one approved app has Live on. */
-    fun configured(): Boolean
-    /** A cloud driver for [target], or null when Live is off for this app or has no key. */
-    fun driver(target: ScreenTarget): Driver?
 }
 
 interface LocalModel {
@@ -113,9 +105,7 @@ class LocalAgent(
     private val gemma: LocalModel,
     private val supportsGemma: Boolean,
     /** Laya Android drives screen tasks whenever it is installed and enabled. Gemma and Nano stay the fallback. */
-    private val laya: LayaRuntime? = null,
-    /** The cloud model, only for apps whose owner turned Live on. Null everywhere else. */
-    private val live: LiveAccess? = null
+    private val laya: LayaRuntime? = null
 ) {
     private suspend fun fallback() = when {
         !supportsGemma -> Availability.UNSUPPORTED
@@ -133,23 +123,19 @@ class LocalAgent(
         return when {
             state == Availability.GEMMA -> state
             laya?.available() == true -> Availability.LAYA
-            live?.configured() == true -> Availability.LIVE
             else -> state
         }
     }
 
-    /** Opens the model for [target] ahead of its first decision. Only Laya gains from it. */
-    suspend fun warm(target: ScreenTarget) {
-        if (live?.driver(target) == null) (laya as? Warmable)?.warm()
-    }
+    /** Opens the screen model ahead of its first decision. Only Laya gains from it. */
+    suspend fun warm() { (laya as? Warmable)?.warm() }
 
     /**
      * The model that drives one screen loop. The target app is in front during the loop, and Gemini Nano
      * refuses inference from a background app (AICore error 30, measured on a Pixel), so an installed
-     * Gemma, which runs in this process, comes first. Live wins only for an app where the owner turned it on.
+     * Gemma, which runs in this process, comes first.
      */
     suspend fun driver(target: ScreenTarget): Driver? {
-        live?.driver(target)?.let { return it }
         if (laya?.available() == true) return LayaDriver(laya, target.label)
         val model = when {
             fallback() == Availability.GEMMA -> gemma

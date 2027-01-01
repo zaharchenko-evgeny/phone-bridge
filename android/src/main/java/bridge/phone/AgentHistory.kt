@@ -10,7 +10,8 @@ class AgentHistory(context: Context) {
 
     companion object {
         private val uuid = Regex("[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
-        private val tools = setOf("device_status","navigate","set_timer","list_intents","call_intent","local_task","run_scenario")
+        private val tools = setOf("device_status","navigate","set_timer","list_intents","call_intent","local_task","run_scenario",
+            RemoteRequest.VIEW,RemoteRequest.ACT)
         private val outcomes = setOf("ok","error","skipped","completed","launched","failed","denied",
             "timed_out","cancelled","stopped","unavailable","expired","invalid","replay","running","interrupted")
         fun key(id: String) = id.takeIf(uuid::matches) ?: "unknown"

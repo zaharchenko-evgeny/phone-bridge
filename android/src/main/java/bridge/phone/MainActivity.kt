@@ -24,7 +24,7 @@ class MainActivity : PhoneUi(), AgentLink.Ui {
     private val catalog by lazy { ToolCatalog(applicationContext) }
     private val gemma by lazy { Gemma(applicationContext, catalog) }
     private val laya by lazy { Laya(applicationContext) }
-    private val agent by lazy { LocalAgent(Nano(catalog), gemma, gemma.supported, laya, LiveMode(applicationContext)) }
+    private val agent by lazy { LocalAgent(Nano(catalog), gemma, gemma.supported, laya) }
     private val grants by lazy { Grants(applicationContext, catalog) }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var ready = false
@@ -47,6 +47,8 @@ class MainActivity : PhoneUi(), AgentLink.Ui {
         if (android.os.Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
+        // An earlier test build could keep a cloud key here.
+        deleteSharedPreferences("live-v1")
         restore()
     }
 
@@ -65,13 +67,11 @@ class MainActivity : PhoneUi(), AgentLink.Ui {
                 Availability.GEMMA -> "Gemma 4 E2B · On device"
                 Availability.NANO -> "Gemini Nano · On device"
                 Availability.LAYA -> "Laya · Screen control on device"
-                Availability.LIVE -> "Live · Cloud model"
                 Availability.INSTALL -> "Local model · Not installed"
                 Availability.UNSUPPORTED -> "Local model unavailable"
             }
         }
         screenModel(body.panel())
-        live(body.panel())
         body.button("Request history") {
             val history = AgentHistory(this)
             AlertDialog.Builder(this).setTitle("Recent agent requests")
@@ -100,49 +100,6 @@ class MainActivity : PhoneUi(), AgentLink.Ui {
                 else { button.isEnabled = true; button.text = error }
             }
         }
-    }
-
-    private fun live(box: LinearLayout) {
-        val settings = LiveMode(this)
-        fun draw() {
-            box.removeAllViews()
-            box.label("Live mode",20f)
-            if (settings.hasKey) {
-                box.label("Your OpenAI key is stored on this phone. Turn Live on for single apps in Apps.",15f)
-                box.button("Model · ${settings.model}") {
-                    val input = EditText(this).apply { setText(settings.model); isSingleLine = true }
-                    AlertDialog.Builder(this).setTitle("OpenAI model").setView(input)
-                        .setPositiveButton("Save") { _, _ ->
-                            if (!settings.setModel(input.text.toString().trim()))
-                                Toast.makeText(this,"Check the model name.",Toast.LENGTH_SHORT).show()
-                            draw()
-                        }.setNegativeButton("Cancel",null).show()
-                }
-                box.button("Remove key") { settings.forget(); AgentLink.modelChanged(); draw() }
-                return
-            }
-            box.label("Optional. An OpenAI model works in apps you choose: it can write text and handle longer tasks. " +
-                "The contents of those apps are sent to OpenAI during a task, and you pay with your own key. Off for every app until you turn it on.",15f)
-            val key = EditText(this).apply {
-                hint = "OpenAI API key"
-                textSize = 15f
-                minHeight = dp(54)
-                isSingleLine = true
-                isSaveEnabled = false
-                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-                setOnFocusChangeListener { _, focused -> secure(focused) }
-                box.addView(this)
-            }
-            box.button("Save key") {
-                val value = key.text.toString().filterNot { it.isWhitespace() }
-                if (!settings.setKey(value)) return@button Toast.makeText(this,"Check the key. It starts with sk-.",Toast.LENGTH_SHORT).show()
-                key.text.clear()
-                key.clearFocus()
-                secure(false)
-                draw()
-            }
-        }
-        draw()
     }
 
     private fun restore() {
@@ -400,9 +357,11 @@ class MainActivity : PhoneUi(), AgentLink.Ui {
         val native = catalog.apps().filter { app -> catalog.approved(app) && app.actions.any { it in supported } }
             .associateBy { it.target }
         val structured = STRUCTURED.filter { it in requested }
-        val screens = if (textAllowed || "run_scenario" in structured) ScreenApps(this).targets().associateBy { it.key } else emptyMap()
+        val viewing = RemoteRequest.TOOLS.filter { it in requested }
+        val screens = if (textAllowed || viewing.isNotEmpty() || "run_scenario" in structured) ScreenApps(this).targets().associateBy { it.key } else emptyMap()
         val intentApps = if (structured.isEmpty()) emptyMap() else IntentCatalog(this, catalog).enabledApps()
         val keys = native.keys + screens.keys + intentApps.keys
+        if (viewing.isNotEmpty()) form.label("In apps where Show screen to agents is on, this agent sees the screen and can take screenshots.",14f)
         val all = form.toggle("All apps allowed in the Apps tab (${keys.size})", true)
         val list = column().apply { visibility = android.view.View.GONE }
         form.addView(list)
@@ -411,7 +370,7 @@ class MainActivity : PhoneUi(), AgentLink.Ui {
             list.toggle((screens[pkg]?.label ?: native[pkg]?.name ?: intentApps.getValue(pkg)) +
                 if (ScreenApps(this).sensitive(pkg)) " · sensitive system app" else "", true).also {
                 val titles = native[pkg]?.actions.orEmpty().filter { it in supported }.map { it.title }
-                list.label((titles + listOfNotNull(screens[pkg]?.let { "Screen controls" },
+                list.label((titles + listOfNotNull(screens[pkg]?.let { if (ScreenApps(this).shared(it)) "Screen controls and screenshots" else "Screen controls" },
                     intentApps[pkg]?.let { "Intents" })).joinToString(" · "),14f)
             }
         }
@@ -426,6 +385,7 @@ class MainActivity : PhoneUi(), AgentLink.Ui {
             val navigate = Capability.NAVIGATE in actions
             val extra = actions.filter { it != Capability.NAVIGATE }.mapTo(mutableSetOf()) { it.tool }
             if (textAllowed) extra.add("local_task")
+            if (screenKeys.isNotEmpty() || follow) extra.addAll(viewing)
             val intentKeys = selection.intersect(intentApps.keys)
             if (intentKeys.isNotEmpty() || follow) extra.addAll(structured)
             if (follow) supported.filter { it != Capability.NAVIGATE }.mapTo(extra) { it.tool }

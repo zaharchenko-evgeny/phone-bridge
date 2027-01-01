@@ -454,6 +454,107 @@ test(
       assert.equal(out.body.request_id, frame.id);
       assert.deepEqual(out.body.result, body);
     }
+    // Screens: only after the phone approved the scope, strict actions, and a picture only as a JPEG.
+    const seeing = ["view_screen", "act_on_screen"];
+    control("catalog", { tools: [...supported, ...structured, ...seeing] });
+    assert.ok(!(await tools(flows.access_token)).includes("view_screen"));
+    const viewer = await request(true, false, seeing);
+    assert.deepEqual(await tools(viewer.access_token), [
+      "device_status",
+      ...seeing,
+    ]);
+    const act = (...actions) => ({ app: "Chat", view: "ab12", actions });
+    const back = { action: "back" };
+    for (const [key, name, args] of [
+      [flows.access_token, "view_screen", { app: "Chat" }],
+      [flows.access_token, "act_on_screen", act(back)],
+      [viewer.access_token, "view_screen", { app: " " }],
+      [viewer.access_token, "view_screen", { app: "Chat", package: "x" }],
+      [viewer.access_token, "view_screen", { screenshot: "yes" }],
+      [viewer.access_token, "act_on_screen", { app: "Chat", actions: [back] }],
+      [viewer.access_token, "act_on_screen", act()],
+      [viewer.access_token, "act_on_screen", act(...Array(11).fill(back))],
+      ...[
+        { action: "shell" },
+        { action: "back", component: "x" },
+        { action: "tap" },
+        { action: "tap", element: 0 },
+        { action: "tap", element: 1, x: 1, y: 1 },
+        { action: "tap", x: -1, y: 1 },
+        { action: "type", element: 1 },
+        { action: "type", element: 1, text: "x".repeat(1001) },
+        { action: "scroll", direction: "left" },
+        { action: "swipe", x: 1, y: 1, to_x: 1 },
+        { action: "wait", seconds: 6 },
+      ].map((bad) => [viewer.access_token, "act_on_screen", act(back, bad)]),
+    ])
+      assert.ok(
+        (await (await call(key, name, args)).json()).error,
+        JSON.stringify(args),
+      );
+    const jpeg = "/9j/" + "A".repeat(700000);
+    const steps = act(
+      { action: "tap", element: 3 },
+      { action: "tap", x: 10, y: 20 },
+      { action: "type", element: 1, text: "Привет", submit: true },
+      { action: "scroll", direction: "down" },
+      { action: "swipe", x: 1, y: 2, to_x: 3, to_y: 4 },
+      back,
+      { action: "wait", seconds: 2 },
+    );
+    const view = { app: "Chat", view: "cd34", elements: [], text: ["Hi"] };
+    for (const [name, args, answer, status, pictures] of [
+      [
+        "view_screen",
+        {},
+        { status: "ok", result: { apps: ["Chat"] } },
+        "ok",
+        0,
+      ],
+      [
+        "view_screen",
+        { app: "Chat" },
+        { status: "ok", result: view, image: jpeg },
+        "ok",
+        1,
+      ],
+      ["act_on_screen", steps, { status: "ok", result: view }, "ok", 0],
+      [
+        "act_on_screen",
+        steps,
+        { status: "error", result: { ...view, done: 1 }, image: jpeg },
+        "error",
+        1,
+      ],
+      [
+        "view_screen",
+        { app: "Chat" },
+        { status: "ok", result: view, image: "<svg/>" },
+        "bad_device_result",
+        0,
+      ],
+      ["act_on_screen", steps, { status: "denied" }, "denied", 0],
+    ]) {
+      const pending = next();
+      const response = call(viewer.access_token, name, args);
+      const frame = await pending;
+      assert.equal(frame.agent, viewer.id);
+      assert.deepEqual(frame.args, args);
+      ws.send(JSON.stringify({ id: frame.id, ...answer }));
+      const { body, result } = await bodyOf(response);
+      assert.equal(body.status, status);
+      assert.equal(result.isError, status !== "ok");
+      const images = result.content.filter((c) => c.type === "image");
+      assert.equal(images.length, pictures);
+      if (pictures) {
+        assert.equal(images[0].data, jpeg);
+        assert.equal(images[0].mimeType, "image/jpeg");
+      }
+      // The picture is never repeated in the JSON part.
+      assert.ok(JSON.stringify(body).length < 2000);
+      if (["ok", "error"].includes(status))
+        assert.deepEqual(body.result, answer.result);
+    }
     // Older Android builds included screen control labels in scenario reports.
     {
       const pending = next();

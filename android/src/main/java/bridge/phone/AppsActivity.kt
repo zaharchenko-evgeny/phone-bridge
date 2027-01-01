@@ -101,12 +101,10 @@ class AppsActivity : PhoneUi() {
                     else -> panel.label("Screen controls · In ${target.label}, …",14f)
                 }
                 if (target != null && granted && ScreenService.ready) {
-                    val live = LiveMode(this)
-                    val on = screens.live(target)
-                    if (on || live.hasKey) panel.toggle(if (on) "Live · screen goes to OpenAI" else "Live · cloud model",on)
+                    panel.toggle("Show screen to agents",screens.shared(target))
                         .setOnCheckedChangeListener { _, want ->
-                            if (!want) { screens.setLive(target,false); AgentLink.modelChanged(); list.post { refresh() } }
-                            else confirmLive(title, { screens.setLive(target,true); AgentLink.modelChanged(); list.post { refresh() } }) { list.post { refresh() } }
+                            if (!want) { screens.setShared(target,false); list.post { refresh() } }
+                            else confirmShare(title, { screens.setShared(target,true); list.post { refresh() } }) { list.post { refresh() } }
                         }
                 }
             }
@@ -133,10 +131,10 @@ class AppsActivity : PhoneUi() {
             .show()
     }
 
-    private fun confirmLive(title: String, yes: () -> Unit, no: () -> Unit) {
+    private fun confirmShare(title: String, yes: () -> Unit, no: () -> Unit) {
         dialog?.dismiss()
-        dialog = AlertDialog.Builder(this).setTitle("Turn on Live for $title?").setMessage(LiveMode.DISCLOSURE)
-            .setPositiveButton("Turn on") { _, _ -> yes() }
+        dialog = AlertDialog.Builder(this).setTitle("Show $title to agents?").setMessage(ScreenApps.DISCLOSURE)
+            .setPositiveButton("Show") { _, _ -> yes() }
             .setNegativeButton("Cancel") { _, _ -> no() }
             .setOnCancelListener { no() }
             .show()
@@ -146,7 +144,7 @@ class AppsActivity : PhoneUi() {
         val content = column().apply { setPadding(dp(20),dp(8),dp(20),dp(16)) }
         val row = content.panel()
         row.label("Accessibility", 19f)
-        row.label("When you or an authorized agent requests a task, Phone Bridge reads controls, taps, scrolls and types in apps you allow. This can change or send data. Labels stay on your phone, except in apps where you turn on Live. Stop by leaving the app or locking the phone.", 15f)
+        row.label("When you or an authorized agent requests a task, Phone Bridge reads controls, taps, scrolls and types in apps you allow. This can change or send data. Labels stay on your phone, except in apps that you show to agents. Stop by leaving the app or locking the phone.", 15f)
         row.button(if (ScreenService.ready) "Manage service" else "Open Android settings", true) {
             dialog?.dismiss()
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))

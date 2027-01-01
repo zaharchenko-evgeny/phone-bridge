@@ -25,9 +25,9 @@ device_status takes an empty object. navigate requires only numeric lat in [-90,
 {"id":"7bd7cd98-0b58-462b-ae8a-eaba1a613d6b","status":"launched"}
 ```
 
-The gateway generates a new UUID and increasing sequence per delivery. Expiry is server time plus 20 seconds for direct actions, 90 for local_task and 120 for run_scenario. Executors reject expired deadlines or deadlines over 5 seconds beyond the tool window, reject seq at or below the high-water mark, then consume seq before acting. Reconnect keeps that mark. New pairing starts a fresh device session. Clocks must agree.
+The gateway generates a new UUID and increasing sequence per delivery. Expiry is server time plus 20 seconds for direct actions, 30 for view_screen and act_on_screen, 90 for local_task and 120 for run_scenario. Executors reject expired deadlines or deadlines over 5 seconds beyond the tool window, reject seq at or below the high-water mark, then consume seq before acting. Reconnect keeps that mark. New pairing starts a fresh device session. Clocks must agree.
 
-Only the pending socket and command ID can complete a call. The gateway accepts replies up to 16,384 characters. Status success includes status=ok, platform=android or simulator and boolean maps. Navigation returns launched or simulated. Errors include denied, unavailable, replay, expired, disconnected, offline and busy. The MCP response carries JSON in content[0].text and an isError boolean. A timeout or disconnect can leave the actual outcome unknown.
+Only the pending socket and command ID can complete a call. The gateway accepts replies up to 16,384 characters, or 1,000,000 for a pending view_screen or act_on_screen. Status success includes status=ok, platform=android or simulator and boolean maps. Navigation returns launched or simulated. Errors include denied, unavailable, replay, expired, disconnected, offline and busy. The MCP response carries JSON in content[0].text and an isError boolean. A timeout or disconnect can leave the actual outcome unknown.
 
 ## Personal gateway OAuth subset
 
@@ -78,3 +78,23 @@ Navigation by address in Maps, which no standard kind covers:
 ```
 
 Scenario tools: device_status, list_intents, call_intent, screen_task, local_task and wait. The phone replies `{status, result}`. Statuses: ok, launched, completed, completed_with_errors, failed, invalid and error. An error result has `code`, `message` and, for checks, `path`. Each step reports `status` (ok, error, skipped), `result` or `error`, and `ms`. The gateway gives run_scenario 120 s. Each step adds outcome, duration_ms and nullable goal_achieved. Screen and delegated task rows expose only safe diagnostic fields. A completed scenario may have a null goal_achieved when even one launch lacks verification. A partial failure keeps completed_with_errors inside the report and returns failed at the outer level.
+
+## Screens for agents
+
+The phone advertises `view_screen` and `act_on_screen` when at least one app has screen controls. Each call also needs the app's own **Show screen to agents** switch, and otherwise returns the code `not_allowed`.
+
+`view_screen` takes optional `app` (name or package) and `screenshot` (default true). Without `app` it returns `{apps: [...]}`. `act_on_screen` takes `app`, `view` (the ID of the agent's latest view of that app), 1 to 10 `actions` and `screenshot` (default false):
+
+```json
+{"app":"Clock","view":"1f0c2a9b","actions":[{"action":"tap","element":3},{"action":"type","element":5,"text":"Tea","submit":true},{"action":"tap","x":288,"y":1100},{"action":"swipe","x":288,"y":1000,"to_x":288,"to_y":300}],"screenshot":true}
+```
+
+Other actions: `scroll` with `direction` (down or up) and optional `element`, `back`, and `wait` with `seconds` (1 to 5). Both tools return the new view:
+
+```json
+{"app":"Clock","view":"77aa01ce","size":[576,1280],"elements":[{"n":1,"name":"Timer","kind":"TextView","can":["tap"],"on":true,"at":[360,1210]}],"text":["00:00"],"done":4}
+```
+
+`at` and all coordinates are pixels of the picture, also when no picture was asked for. `shortened` marks a view that left out long parts. Actions stop at the first one that does not fit the screen. Then the status is `error`, `done` counts the actions that ran, and `stopped` has the 1-based `action`, a `code` and a `message`. Codes: stale_view, no_such_element, not_supported, changed, outside, unclear, covered, protected, nothing_scrolls, not_submitted, rejected and left_app.
+
+On the device socket the reply is `{id, status, result, image}`. `image` is a Base64 JPEG. The gateway forwards it as MCP image content, keeps it out of structuredContent and rejects anything that is not a JPEG.

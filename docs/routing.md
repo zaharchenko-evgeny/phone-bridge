@@ -33,7 +33,7 @@ flowchart TD
 
 In **Apps**, the owner turns on Accessibility and selects apps. For the command `In Clock, show the Timer tab`, the model makes a plan, selects an action and checks the result. The limit for one screen task is 12 actions. The external agent gets the status, the time and a verification flag. Screen text stays on the phone.
 
-In an app with **Live** on, an OpenAI model takes the place of the local model: up to 30 actions, several per answer, and it may write its own text. The contents of that app go to OpenAI during the task. Order of choice for a screen task: Live (only if on for this app), Laya, Gemma, Gemini Nano.
+For an app with **Show screen to agents** on, a connected agent has two ways. `local_task` gives the whole task to the phone's model: no screen contents leave the phone. `view_screen` and `act_on_screen` let the agent look and decide itself: better for tasks that need knowledge, translation or its own text, slower per step, and the contents go to the agent. Order of local models for a screen task: Laya, Gemma, Gemini Nano.
 
 In **Agents**, the user checks the code and limits the access of a specific agent. By default, the agent can also use apps that the owner allows in the future. For a fixed list, turn off shared access when you connect. After the tab is closed, AgentLink keeps the connection. To disconnect it, use the **Disconnect** button in the notification.
 
