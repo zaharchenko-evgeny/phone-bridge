@@ -19,10 +19,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
-import okhttp3.Request
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -42,7 +40,10 @@ class Laya(context: Context) : LayaRuntime, Warmable {
 
     fun installed() = policy.length() == POLICY_SIZE && vocabulary.length() == TOKENIZER_SIZE
 
-    override suspend fun available() = supported && installed() && !File(dir, "disabled").exists()
+    /** A file put there by hand keeps the model off. */
+    val disabled get() = File(dir, "disabled").exists()
+
+    override suspend fun available() = supported && installed() && !disabled
 
     override val tokenizer: LayaTokenizer get() = checkNotNull(loaded) { "tokenizer" }
 
@@ -118,23 +119,26 @@ class Laya(context: Context) : LayaRuntime, Warmable {
 
     /**
      * Downloads the two exported files. Each is checked for size and SHA-256 before it replaces anything,
-     * so the download server cannot supply a different model. Runs only after a tap in Phone Bridge.
+     * so the download server cannot supply a different model. Runs after a tap, or in [ModelInstall] on Wi-Fi.
      */
     suspend fun install(progress: (Int) -> Unit) = withContext(Dispatchers.IO) {
         lock.withLock {
             if (installed()) { File(dir, "disabled").delete(); return@withLock }
             dir.mkdirs()
-            if (dir.usableSpace < POLICY_SIZE + TOKENIZER_SIZE + 200_000_000L) throw IOException("space")
+            val parts = listOf(Triple(vocabulary, TOKENIZER_SIZE, setOf(TOKENIZER_SHA)), Triple(policy, POLICY_SIZE, POLICY_SHA))
+                .map { (file, size, sha) -> Triple(file, size, Download(SOURCE + file.name, File(dir, file.name + ".download"), size, sha)) }
+            val missing = parts.filter { (file, size) -> file.length() != size }
+            if (dir.usableSpace < missing.sumOf { (_, size, load) -> size - load.done } + 200_000_000L) throw IOException("space")
             val client = OkHttpClient.Builder().readTimeout(60, TimeUnit.SECONDS).build()
-            val total = POLICY_SIZE + TOKENIZER_SIZE
             var before = 0L
             var percent = -1
-            for (part in listOf(Part(vocabulary, TOKENIZER_SIZE, setOf(TOKENIZER_SHA)), Part(policy, POLICY_SIZE, POLICY_SHA))) {
-                if (part.file.length() != part.size) fetch(client, part) { done ->
-                    val p = ((before + done) * 100 / total).toInt()
+            for (part in parts) {
+                val (file, size, load) = part
+                if (part in missing) load.run(client, file) { done ->
+                    val p = ((before + done) * 100 / TOTAL_SIZE).toInt()
                     if (p != percent) { percent = p; progress(p) }
                 }
-                before += part.size
+                before += size
             }
             File(dir, "disabled").delete()
             verified = false
@@ -153,35 +157,6 @@ class Laya(context: Context) : LayaRuntime, Warmable {
                 else -> "Download failed · retry"
             }
         }
-
-    private class Part(val file: File, val size: Long, val sha: Set<String>)
-
-    private suspend fun fetch(client: OkHttpClient, part: Part, progress: (Long) -> Unit) {
-        val temp = File(dir, part.file.name + ".download")
-        try {
-            val digest = MessageDigest.getInstance("SHA-256")
-            client.newCall(Request.Builder().url(SOURCE + part.file.name).build()).execute().use { response ->
-                if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
-                val input = checkNotNull(response.body).byteStream()
-                temp.outputStream().use { out ->
-                    var count = 0L
-                    val block = ByteArray(256 * 1024)
-                    while (true) {
-                        currentCoroutineContext().ensureActive()
-                        val n = input.read(block)
-                        if (n < 0) break
-                        count += n
-                        if (count > part.size) throw IOException("size")
-                        digest.update(block, 0, n)
-                        out.write(block, 0, n)
-                        progress(count)
-                    }
-                }
-            }
-            val hash = digest.digest().joinToString("") { "%02x".format(it) }
-            if (temp.length() != part.size || hash !in part.sha || !temp.renameTo(part.file)) throw IOException("integrity")
-        } finally { temp.delete() }
-    }
 
     override suspend fun logits(rows: List<LayaRow>): List<FloatArray> {
         val session = currentCoroutineContext()[Held]?.session
@@ -240,6 +215,7 @@ class Laya(context: Context) : LayaRuntime, Warmable {
         val POLICY_SHA = setOf("4d853e2c86d5c7102bc114d037fec96990d35c902322da7b26cfc393cce193a3",
             "94f847e0f6e5e2caa0cce798cccc6f801d2ce8fbef2b0a395ce184373717d2c1")
         const val TOKENIZER_SIZE = 9416500L
+        const val TOTAL_SIZE = POLICY_SIZE + TOKENIZER_SIZE
         const val TOKENIZER_SHA = "6d8650042fd05ae7b4dc171b74e04a1a45d16782c91bddee0f45f985c4f49037"
     }
 }

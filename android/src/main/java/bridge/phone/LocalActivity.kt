@@ -116,8 +116,8 @@ class LocalActivity : PhoneUi() {
         setup = body.panel(true)
         setup.illustration()
         setup.label("On-device assistant",22f)
-        setup.label("Laya is a small, fast model made for Android screens. It runs on your phone. Use Wi-Fi and keep this screen open.")
-        layaSetup = setup.button("Install Laya · 358 MB",true) { downloadLaya() }
+        setup.label("Laya is a small, fast model made for Android screens. It runs on your phone. Phone Bridge installs it by itself on Wi-Fi, or you can start now.")
+        layaSetup = setup.button("Install Laya now · 358 MB",true) { downloadLaya() }
         setup.label("Gemma also understands free-form requests, but it is slower. It needs 4 GB of free space.",14f)
         nanoSetup = setup.button("Use Gemini Nano · Android downloads it",true) { downloadNano(nanoSetup) }
         install = setup.button("Install Gemma · 2.48 GB") { download() }
@@ -355,6 +355,7 @@ class LocalActivity : PhoneUi() {
             if (it.getBoolean("enabled", false) && !it.getString("origin", "").isNullOrEmpty()) AgentLink.start(this)
         }
         if (installing) return
+        ModelInstall.schedule(this)
         task = scope.launch {
             val text = pendingSpeech
             pendingSpeech = null
@@ -405,6 +406,7 @@ class LocalActivity : PhoneUi() {
         if (installing) return
         installing = true
         layaSetup.isEnabled = false
+        ModelInstall.pause(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         task = scope.launch {
             val error = laya.installError { p -> runOnUiThread { if (installing) layaSetup.text = "Downloading · $p%" } }
@@ -412,7 +414,7 @@ class LocalActivity : PhoneUi() {
             layaSetup.isEnabled = true
             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             if (error == null) { model = withContext(Dispatchers.IO) { agent.availability() }; render(); AgentLink.modelChanged() }
-            else layaSetup.text = error
+            else { layaSetup.text = error; ModelInstall.schedule(this@LocalActivity) }
         }
     }
 

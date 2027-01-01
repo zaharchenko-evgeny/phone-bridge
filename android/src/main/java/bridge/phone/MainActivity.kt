@@ -89,15 +89,17 @@ class MainActivity : PhoneUi(), AgentLink.Ui {
         if (laya.installed()) { box.label("Laya is installed. It picks buttons on this phone, without the internet.",15f); return }
         box.label("Laya is a small model made for Android screens. It works in apps on this phone, without the internet. " +
             "It does not write text or answer questions.",15f)
+        box.toggle("Install by itself on Wi-Fi",ModelInstall.automatic(this)).setOnCheckedChangeListener { _, on -> ModelInstall.setAutomatic(this,on) }
         lateinit var button: Button
-        button = box.button("Install Laya · 358 MB",true) {
+        button = box.button("Install now · 358 MB",true) {
+            ModelInstall.pause(this)
             button.isEnabled = false
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             scope.launch {
                 val error = laya.installError { p -> runOnUiThread { button.text = "Downloading · $p%" } }
                 window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 if (error == null) { box.removeAllViews(); screenModel(box); ready = true; AgentLink.modelChanged() }
-                else { button.isEnabled = true; button.text = error }
+                else { button.isEnabled = true; button.text = error; ModelInstall.schedule(this@MainActivity) }
             }
         }
     }
