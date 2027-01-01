@@ -10,7 +10,7 @@ A local Android assistant with optional remote MCP access. The same catalog and 
 
 Install the [debug APK](android/build/outputs/apk/debug/PhoneBridge-debug.apk) on Android 9+ (target API 36). The UI is English. No gateway is needed to run local tasks.
 
-1. Open **Assistant**. Phone Bridge uses a ready Gemini Nano with tool calling first. Otherwise install Gemma 4 E2B on supported 64-bit phones. Allow 4 GB of free space for the [pinned model](https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/tree/ee5aff3ceb300961612fa38b314dd4ff8dfabea0) and runtime cache. Keep the app open during installation.
+1. Open **Assistant** and tap **Install Laya** (358 MB), the fast local model for screen tasks. Plain requests such as timers need no model. For free-form requests, Phone Bridge uses a ready Gemini Nano with tool calling, or install Gemma 4 E2B on supported 64-bit phones. Allow 4 GB of free space for the [pinned model](https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/tree/ee5aff3ceb300961612fa38b314dd4ff8dfabea0) and runtime cache. Keep the app open during installation.
 2. In **Apps**, allow **Clock**. The app checks compatible Clock and Google Maps targets. Other eligible launcher apps can use screen controls once you enable Accessibility. Device status is built in. There are no separate timer permissions to configure.
 3. Tap the microphone once and say “Set a timer for five minutes.” The Android speech provider returns text. The first valid final result goes directly to the local model. An approved timer needs no send button. Approved direct actions run without a per-action prompt. Clock accepts 1–60 whole minutes. For unsupported speech providers or manual input use **Type instead**. The system speech language and prompts depend on the Android provider.
 4. **Drive mode** is a larger touch layout. Configure and test while parked. No steering wheel integration, continuous listening, Android Auto, or voice confirmation is implemented.
@@ -38,8 +38,16 @@ The first run deploys a randomly named Worker and SQLite-backed Durable Object. 
 1. While stationary, open **Apps → Optional screen access → Open Android settings**. Enable **Phone Bridge · App controls** and return to Apps. The old Clock-only service does not carry over.
 2. Allow an app. If you already allowed its direct actions, use **Also allow screen controls**. Turn the app off to revoke both. This grants broad control inside that app, including actions that can change or send data. Use a test account.
 3. Speak or type `In Clock, show the Timer tab`. Use the app's display name. The local model can take up to 12 actions for one goal. For text input, quote the exact words to type.
-4. For MCP, approve the client with the intended apps. Use `local_task` with `{"text":"In Clock, show the Timer tab"}`. Use [run_scenario](docs/protocol.md) for a sequence of tools. Android evaluates the steps locally.
-5. Locking the phone or leaving the target interrupts subsequent screen actions. **Disconnect** turns off remote access, including direct intents that may otherwise run while locked. **Request capture** is an independent 10-second diagnostic.
+
+### Let an agent see an app (optional)
+
+In **Apps**, turn on **Show screen to agents** for single apps. An agent that you connected can then work in them by itself, with its own model: `view_screen` returns the buttons, texts and a screenshot, and `act_on_screen` taps, types, scrolls and swipes, up to 10 actions at once. Phone Bridge needs no model API key for this.
+
+This works for longer tasks over several messages. For example: `Open my food delivery app and find where I can order rolls`, then `Order the second one`. The agent is told to name the dish, the place and the total and to wait for your yes before it orders. That is an instruction to the agent, not a lock on the phone, so keep the payment confirmation of your bank or app on.
+
+Everything such an app shows goes through your gateway to the agent and its provider. Password fields and other apps' windows are black. The switch is off for every app until you turn it on. Screenshots need Android 11 or newer.
+
+Agents connected before this version do not have these two tools. Connect them again once.
 
 ## Did the phone receive my request?
 

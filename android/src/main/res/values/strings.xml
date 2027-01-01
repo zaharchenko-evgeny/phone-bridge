@@ -1,3 +1,3 @@
 <resources>
-    <string name="screen_disclosure">For tasks from you or agents you authorize, Phone Bridge reads controls, taps, scrolls and enters text in approved apps. Actions may change your data. Interface labels stay on the phone. Manage app access in Phone Bridge.</string>
+    <string name="screen_disclosure">For tasks from you or agents you authorize, Phone Bridge reads controls, taps, scrolls and enters text in approved apps. Actions may change your data. Screen contents stay on the phone, except in apps that you show to agents: connected agents can see and screenshot those apps and tap or swipe anywhere in them. Manage app access in Phone Bridge.</string>
 </resources>

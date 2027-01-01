@@ -46,7 +46,20 @@ class ScreenApps(private val context: Context) {
     fun targets() = if (ScreenService.ready) installed().filter(::approved) else emptyList()
     fun set(target: ScreenTarget, on: Boolean): Boolean {
         val stamp = if (on) identity(target.key) ?: return false else null
-        if (!prefs.edit().putString(target.key, stamp).commit()) return false
+        // Turning screen access off also stops sharing, so allowing the app again starts private.
+        if (!prefs.edit().putString(target.key, stamp).apply { if (!on) remove(SHARED + target.key) }.commit()) return false
+        if (!on) ScreenService.stopFor(target.key)
+        return true
+    }
+    /** Whether agents may see this app's screen. Pinned to the installed app like the approval itself. */
+    fun shared(target: ScreenTarget): Boolean {
+        val stored = prefs.getString(SHARED + target.key, null) ?: return false
+        return approved(target) && stored == identity(target.key)
+    }
+    fun setShared(target: ScreenTarget, on: Boolean): Boolean {
+        if (on && !approved(target)) return false
+        val stamp = if (on) identity(target.key) ?: return false else null
+        if (!prefs.edit().putString(SHARED + target.key, stamp).commit()) return false
         if (!on) ScreenService.stopFor(target.key)
         return true
     }
@@ -59,6 +72,11 @@ class ScreenApps(private val context: Context) {
     }
 
     companion object {
+        private const val SHARED = "shared:"
+        const val DISCLOSURE = "Agents you connected can then see this app: its texts, field contents and screenshots, " +
+            "including names, messages and one-time codes. All of it goes through your gateway to the agent and its provider. " +
+            "The agent can also tap, swipe and write its own text here, and so send, buy or delete things. " +
+            "Password fields are blacked out."
         val SENSITIVE = setOf("com.android.settings", "com.android.systemui", "com.android.permissioncontroller",
             "com.google.android.permissioncontroller", "com.android.packageinstaller", "com.google.android.packageinstaller",
             "com.android.stk", "com.android.phone", "com.android.dialer", "com.google.android.dialer", "com.android.emergency",

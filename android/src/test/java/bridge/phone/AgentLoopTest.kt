@@ -213,4 +213,46 @@ class AgentLoopTest {
         assertEquals("2. Tap Start", plan[1])
         assertTrue(LoopPrompts.cleanPlan(null).isEmpty())
     }
+
+    /** A driver that plays fixed decisions, to test the loop alone. */
+    private class Fixed(vararg val answers: Decision) : Driver {
+        val notes = mutableListOf<String?>()
+        var turn = 0
+        override suspend fun plan(request: String, o: Observation) = request to emptyList<String>()
+        override suspend fun next(goal: String, plan: List<String>, steps: List<Step>, o: Observation, note: String?, doneRejected: Boolean): Decision {
+            notes.add(note)
+            return answers.getOrElse(turn++) { Decision.GiveUp }
+        }
+        override suspend fun verify(request: String, o: Observation, start: Observation, steps: List<Step>, progress: (Progress) -> Unit) = false
+    }
+
+    @Test fun screenThatChangedWhileChoosingIsReadAgain() = runBlocking {
+        val clock = FakeClock()
+        var moved = false
+        val port = object : ScreenPort by clock {
+            override suspend fun perform(number: Int, seen: Observation): Boolean? {
+                if (!moved) { moved = true; clock.tab = "Timer" }
+                return clock.perform(number, seen)
+            }
+        }
+        val driver = Fixed(Decision.Choose(3), Decision.Choose(3))
+        assertEquals("model gave up", AgentLoop().run("go", port, driver).reason)
+        assertEquals(listOf("Stopwatch"), clock.performed.map { it.label })
+        assertTrue(driver.notes[1]!!.contains("did not run"))
+    }
+
+    @Test fun screenThatNeverHoldsStillOrDeniesIsStopped() = runBlocking {
+        var n = 0
+        val restless = object : ScreenPort {
+            override suspend fun observe() = Observation(listOf(Control(Operation.TAP, "Go")), listOf("${n++}"))
+            override suspend fun perform(number: Int, seen: Observation): Boolean? = null
+        }
+        val many = Array<Decision>(20) { Decision.Choose(1) }
+        assertEquals("denied before action", AgentLoop().run("go", restless, Fixed(*many)).reason)
+        assertTrue(n < 10)
+        val denied = object : ScreenPort by FakeClock() { override suspend fun perform(number: Int, seen: Observation): Boolean? = null }
+        val once = Fixed(*many)
+        assertEquals("denied before action", AgentLoop().run("go", denied, once).reason)
+        assertEquals(1, once.turn)
+    }
 }

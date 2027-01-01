@@ -23,7 +23,8 @@ class MainActivity : PhoneUi(), AgentLink.Ui {
     companion object { const val CLOUDFLARE = "https://api.cloudflare.com" }
     private val catalog by lazy { ToolCatalog(applicationContext) }
     private val gemma by lazy { Gemma(applicationContext, catalog) }
-    private val agent by lazy { LocalAgent(Nano(catalog), gemma, gemma.supported, Laya(applicationContext)) }
+    private val laya by lazy { Laya(applicationContext) }
+    private val agent by lazy { LocalAgent(Nano(catalog), gemma, gemma.supported, laya) }
     private val grants by lazy { Grants(applicationContext, catalog) }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var ready = false
@@ -46,6 +47,8 @@ class MainActivity : PhoneUi(), AgentLink.Ui {
         if (android.os.Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
+        // An earlier test build could keep a cloud key here.
+        deleteSharedPreferences("live-v1")
         restore()
     }
 
@@ -59,14 +62,16 @@ class MainActivity : PhoneUi(), AgentLink.Ui {
             else "No Android speech provider installed. You can type a task instead.",14f)
         scope.launch {
             val state = withContext(Dispatchers.IO) { agent.availability() }
-            ready = state == Availability.GEMMA || state == Availability.NANO
+            ready = state.ready
             model.text = when (state) {
                 Availability.GEMMA -> "Gemma 4 E2B · On device"
                 Availability.NANO -> "Gemini Nano · On device"
+                Availability.LAYA -> "Laya · Screen control on device"
                 Availability.INSTALL -> "Local model · Not installed"
                 Availability.UNSUPPORTED -> "Local model unavailable"
             }
         }
+        screenModel(body.panel())
         body.button("Request history") {
             val history = AgentHistory(this)
             AlertDialog.Builder(this).setTitle("Recent agent requests")
@@ -75,6 +80,26 @@ class MainActivity : PhoneUi(), AgentLink.Ui {
                 .setNeutralButton("Clear history") { _, _ -> history.clear() }.show()
         }
         return body
+    }
+
+    /** Laya: the local model made for accessibility trees. Installed here, without a computer. */
+    private fun screenModel(box: LinearLayout) {
+        if (!laya.supported) return box.label("Fast screen control needs a 64-bit phone.",15f).let { }
+        box.label("Fast screen control",20f)
+        if (laya.installed()) { box.label("Laya is installed. It picks buttons on this phone, without the internet.",15f); return }
+        box.label("Laya is a small model made for Android screens. It works in apps on this phone, without the internet. " +
+            "It does not write text or answer questions.",15f)
+        lateinit var button: Button
+        button = box.button("Install Laya · 358 MB",true) {
+            button.isEnabled = false
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            scope.launch {
+                val error = laya.installError { p -> runOnUiThread { button.text = "Downloading · $p%" } }
+                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                if (error == null) { box.removeAllViews(); screenModel(box); ready = true; AgentLink.modelChanged() }
+                else { button.isEnabled = true; button.text = error }
+            }
+        }
     }
 
     private fun restore() {
@@ -332,9 +357,11 @@ class MainActivity : PhoneUi(), AgentLink.Ui {
         val native = catalog.apps().filter { app -> catalog.approved(app) && app.actions.any { it in supported } }
             .associateBy { it.target }
         val structured = STRUCTURED.filter { it in requested }
-        val screens = if (textAllowed || "run_scenario" in structured) ScreenApps(this).targets().associateBy { it.key } else emptyMap()
+        val viewing = RemoteRequest.TOOLS.filter { it in requested }
+        val screens = if (textAllowed || viewing.isNotEmpty() || "run_scenario" in structured) ScreenApps(this).targets().associateBy { it.key } else emptyMap()
         val intentApps = if (structured.isEmpty()) emptyMap() else IntentCatalog(this, catalog).enabledApps()
         val keys = native.keys + screens.keys + intentApps.keys
+        if (viewing.isNotEmpty()) form.label("In apps where Show screen to agents is on, this agent sees the screen and can take screenshots.",14f)
         val all = form.toggle("All apps allowed in the Apps tab (${keys.size})", true)
         val list = column().apply { visibility = android.view.View.GONE }
         form.addView(list)
@@ -343,7 +370,7 @@ class MainActivity : PhoneUi(), AgentLink.Ui {
             list.toggle((screens[pkg]?.label ?: native[pkg]?.name ?: intentApps.getValue(pkg)) +
                 if (ScreenApps(this).sensitive(pkg)) " · sensitive system app" else "", true).also {
                 val titles = native[pkg]?.actions.orEmpty().filter { it in supported }.map { it.title }
-                list.label((titles + listOfNotNull(screens[pkg]?.let { "Screen controls" },
+                list.label((titles + listOfNotNull(screens[pkg]?.let { if (ScreenApps(this).shared(it)) "Screen controls and screenshots" else "Screen controls" },
                     intentApps[pkg]?.let { "Intents" })).joinToString(" · "),14f)
             }
         }
@@ -358,6 +385,7 @@ class MainActivity : PhoneUi(), AgentLink.Ui {
             val navigate = Capability.NAVIGATE in actions
             val extra = actions.filter { it != Capability.NAVIGATE }.mapTo(mutableSetOf()) { it.tool }
             if (textAllowed) extra.add("local_task")
+            if (screenKeys.isNotEmpty() || follow) extra.addAll(viewing)
             val intentKeys = selection.intersect(intentApps.keys)
             if (intentKeys.isNotEmpty() || follow) extra.addAll(structured)
             if (follow) supported.filter { it != Capability.NAVIGATE }.mapTo(extra) { it.tool }

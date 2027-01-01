@@ -1,0 +1,14 @@
+clock-en	start the stopwatch	Clock		TAP Stopwatch	Add alarm (Button)	8:30 AM alarm (Button)	Alarm (Button) selected	Clock (Button)	Timer (Button)	Stopwatch (Button)
+clock-ru	запусти секундомер	Clock		TAP Stopwatch	Add alarm (Button)	8:30 AM alarm (Button)	Alarm (Button) selected	Clock (Button)	Timer (Button)	Stopwatch (Button)
+timer	show the Timer tab	Clock		TAP Timer	Add alarm (Button)	8:30 AM alarm (Button)	Alarm (Button) selected	Clock (Button)	Timer (Button)	Stopwatch (Button)
+start	start the stopwatch	Clock	Stopwatch	TAP Start	Start (Button)	Alarm (Button)	Clock (Button)	Timer (Button)	Stopwatch (Button) selected
+pause	pause the stopwatch	Clock		TAP Pause	Pause (Button)	Lap (Button)	Alarm (Button)	Clock (Button)	Timer (Button)	Stopwatch (Button) selected
+files	search for «Journey»	Files		TAP Search	Search (Button)	Recent (Button)	Images (Button)	Downloads (Button)	Documents (Button)
+type	search for «Journey»	Files	Search	TYPE Search files	Search files (EditText) edit
+settings	turn on Dark theme	Settings		TAP Display	Storage (Button)	Sound & vibration (Button)	Display (Button)	Wallpaper (Button)	Accessibility (Button)	Settings list (Button)
+theme	turn on Dark theme	Settings	Display	TAP Dark theme	Brightness level (Button)	Dark theme (Button)	Screen timeout (Button)
+maps-en	Find «Marienplatz» in Munich and open its place details without starting navigation	Maps		TAP Search here	Search here (Button)	Restaurants (Button)	Parking (Button)	Directions (Button)
+maps-ru	Найди «Marienplatz» в Мюнхене и открой карточку без навигации	Maps		TAP Search here	Search here (Button)	Restaurants (Button)	Parking (Button)	Directions (Button)
+place	Find «Marienplatz» in Munich and open its place details without starting navigation	Maps	Search here	TAP Marienplatz, Munich	Marienplatz station (Button)	Marienplatz, Munich (Button)	Directions (Button)
+book-ru	продолжи воспроизведение аудиокниги	Books		TAP Play	Previous (Button)	Play (Button)	Next (Button)	Library (Button)
+book-en	resume the audiobook	Books		TAP Play	Previous (Button)	Play (Button)	Next (Button)	Library (Button)

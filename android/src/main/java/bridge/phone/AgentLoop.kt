@@ -305,7 +305,8 @@ object LoopPrompts {
 class AgentLoop(
     private val maxActions: Int = 12,
     private val maxRejections: Int = 2,
-    private val maxInvalid: Int = 2
+    private val maxInvalid: Int = 2,
+    private val maxStale: Int = 5
 ) {
     suspend fun run(request: String, screen: ScreenPort, model: Reasoner, progress: (Progress) -> Unit = {}): LoopResult =
         run(request, screen, LlmDriver(model), progress)
@@ -325,6 +326,7 @@ class AgentLoop(
         var note: String? = null
         var rejections = 0
         var invalid = 0
+        var stale = 0
         var rejectedOn: Observation? = null
         while (true) {
             val decision = driver.next(goal, plan, steps, seen, note, rejectedOn == seen)
@@ -358,7 +360,15 @@ class AgentLoop(
                     if (recent.size == 4 && recent[0] == recent[2] && recent[1] == recent[3] && recent[0] != recent[1])
                         return finish(Outcome.FAILED, "alternating between two actions")
                     progress(Progress.Acting(steps.size + 1, control))
-                    val ok = screen.perform(number, seen) ?: return finish(Outcome.STOPPED, "denied before action")
+                    val ok = screen.perform(number, seen)
+                    if (ok == null) {
+                        // Denied, or the screen moved on while the model was choosing. Nothing was touched.
+                        val fresh = screen.observe() ?: return finish(Outcome.STOPPED, "denied before action")
+                        if (fresh == seen || ++stale > maxStale) return finish(Outcome.STOPPED, "denied before action")
+                        seen = fresh
+                        note = "The screen changed before your action, so it did not run. Choose again."
+                        continue
+                    }
                     val next = screen.observe() ?: return finish(Outcome.STOPPED, "context lost")
                     val effect = when {
                         !ok -> FAILED_ACTION

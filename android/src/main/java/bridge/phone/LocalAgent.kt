@@ -42,12 +42,27 @@ fun requestedMinutes(text: String): Int? {
     }
 }
 
+private val stopwatchRequest = setOf("открой секундомер", "покажи секундомер", "открой вкладку секундомера",
+    "open stopwatch", "open the stopwatch", "show stopwatch")
+private val statusRequest = setOf("show device status", "device status", "show status", "покажи статус",
+    "покажи статус устройства", "статус устройства")
+private val routeRequest = Regex("""(?:please )?(?:navigate|directions|маршрут|навигация|построй маршрут) (?:to|до|к) (-?\d+(?:\.\d+)?)[,;]? +(-?\d+(?:\.\d+)?)""")
+
+/** Requests with one possible reading, answered at once without a model. Anything else returns null. */
+fun direct(text: String): Action? {
+    val plain = text.trim().trimEnd('.', '!').lowercase()
+    requestedMinutes(text)?.let { return Action.Timer(it) }
+    if (plain in stopwatchRequest) return Action.Stopwatch
+    if (plain in statusRequest) return Action.Status
+    val route = routeRequest.matchEntire(plain) ?: return null
+    val (lat, lon) = route.destructured
+    return Proposal("navigate", mapOf("lat" to lat.toDoubleOrNull(), "lon" to lon.toDoubleOrNull())).validate()
+}
+
 fun validateLocal(text: String, calls: List<Proposal>): Action? {
     val action = calls.singleOrNull()?.validate() ?: return null
     if (action is Action.Timer && requestedMinutes(text) != action.minutes) return null
-    if (action == Action.Stopwatch && text.trim().trimEnd('.', '!').lowercase() !in setOf(
-            "открой секундомер", "покажи секундомер", "открой вкладку секундомера",
-            "open stopwatch", "open the stopwatch", "show stopwatch")) return null
+    if (action == Action.Stopwatch && text.trim().trimEnd('.', '!').lowercase() !in stopwatchRequest) return null
     if (action is Action.Navigate) {
         // A model can invent perfectly valid coordinates. Require both in user order.
         val numbers = coordinate.findAll(text.trim().trimEnd('.')).map { it.value.toDoubleOrNull() }.toList()
@@ -56,7 +71,11 @@ fun validateLocal(text: String, calls: List<Proposal>): Action? {
     return action
 }
 
-enum class Availability { NANO, GEMMA, INSTALL, UNSUPPORTED }
+/** LAYA: only the screen model is installed. */
+enum class Availability { NANO, GEMMA, LAYA, INSTALL, UNSUPPORTED;
+    /** Whether a task can run now. */
+    val ready get() = this != INSTALL && this != UNSUPPORTED
+}
 class NanoUnavailable : Exception()
 
 enum class Capability(val tool: String, val title: String) {
@@ -78,6 +97,9 @@ interface LocalModel {
     suspend fun <T> session(block: suspend () -> T): T = block()
 }
 
+/** A runtime that can load before its first use. */
+interface Warmable { suspend fun warm() }
+
 class LocalAgent(
     private val nano: LocalModel,
     private val gemma: LocalModel,
@@ -95,15 +117,26 @@ class LocalAgent(
     // Gemini Nano is used only on phones without Gemma.
     private suspend fun useNano() = fallback() != Availability.GEMMA && nano.available()
 
-    suspend fun availability() = if (useNano()) Availability.NANO else fallback()
+    suspend fun availability(): Availability {
+        if (useNano()) return Availability.NANO
+        val state = fallback()
+        return when {
+            state == Availability.GEMMA -> state
+            laya?.available() == true -> Availability.LAYA
+            else -> state
+        }
+    }
+
+    /** Opens the screen model ahead of its first decision. Only Laya gains from it. */
+    suspend fun warm() { (laya as? Warmable)?.warm() }
 
     /**
      * The model that drives one screen loop. The target app is in front during the loop, and Gemini Nano
      * refuses inference from a background app (AICore error 30, measured on a Pixel), so an installed
      * Gemma, which runs in this process, comes first.
      */
-    suspend fun driver(app: String): Driver? {
-        if (laya?.available() == true) return LayaDriver(laya, app)
+    suspend fun driver(target: ScreenTarget): Driver? {
+        if (laya?.available() == true) return LayaDriver(laya, target.label)
         val model = when {
             fallback() == Availability.GEMMA -> gemma
             nano.available() -> nano
@@ -138,6 +171,8 @@ class LocalAgent(
             return validateLocal(text, calls)
         }
         if (allowed.isEmpty()) return availability() to null
+        // Plain requests need no model at all.
+        direct(text)?.let { action -> return availability() to action.takeIf { it.capability in allowed } }
         if (useNano()) {
             try {
                 return Availability.NANO to checked(nano.propose(text, allowed))
@@ -145,7 +180,7 @@ class LocalAgent(
                 // Retry only when the runtime became unavailable before returning a decision.
             }
         }
-        val state = fallback()
+        val state = availability()
         val action = if (state == Availability.GEMMA) checked(gemma.propose(text, allowed)) else null
         return state to action
     }

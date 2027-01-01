@@ -75,6 +75,8 @@ class AgentLink : Service() {
             context.startForegroundService(Intent(context, AgentLink::class.java))
         }
         fun stop(context: Context) { context.stopService(Intent(context, AgentLink::class.java)) }
+        /** A model was installed: tell the gateway whether local_task can run now. */
+        fun modelChanged() { instance?.let { link -> link.socket?.let(link::checkModel) } }
         fun send(json: String) = instance?.socket?.send(json) == true
     }
 
@@ -171,13 +173,7 @@ class AgentLink : Service() {
                     ready = false
                     report(webSocket)
                     webSocket.send("""{"type":"list"}""")
-                    scope.launch {
-                        val state = withContext(Dispatchers.IO) { agent.availability() }
-                        if (socket === webSocket) {
-                            ready = state == Availability.GEMMA || state == Availability.NANO
-                            report(webSocket)
-                        }
-                    }
+                    checkModel(webSocket)
                 }
             }
             override fun onMessage(webSocket: WebSocket, text: String) {
@@ -231,10 +227,19 @@ class AgentLink : Service() {
         }.start()
     }
 
+    private fun checkModel(ws: WebSocket) {
+        scope.launch {
+            val state = withContext(Dispatchers.IO) { agent.availability() }
+            if (socket === ws) { ready = state.ready; report(ws) }
+        }
+    }
+
     private fun report(ws: WebSocket) {
         val names = catalog.allowed().filter { it != Capability.STOPWATCH }.map { it.tool }.toMutableList()
         if (ready && names.isNotEmpty()) names.add("local_task")
         if (IntentCatalog(this, catalog).enabledApps().isNotEmpty()) names.addAll(structured)
+        // Offered with every app that has screen controls. Each call still needs that app's own switch.
+        if (ScreenApps(this).targets().isNotEmpty()) names.addAll(RemoteRequest.TOOLS)
         ws.send(JSONObject().put("type", "catalog").put("tools", JSONArray(names)).toString())
     }
 
@@ -266,11 +271,11 @@ class AgentLink : Service() {
         val entry = history.start(id,client,name)
         val expires = c.optLong("expires",0)
         val seq = c.optLong("seq",0)
-        val window = when (name) { "run_scenario" -> 125000L; "local_task" -> 95000L; else -> 25000L }
+        val window = when (name) { "run_scenario" -> 125000L; "local_task" -> 95000L; in RemoteRequest.TOOLS -> 35000L; else -> 25000L }
         fun fresh() = expires - System.currentTimeMillis() in 1L..window
         val response = JSONObject().put("id",id)
         var finished = false
-        fun finish(receipt: TaskReceipt, data: Map<String,Any?>? = null) {
+        fun finish(receipt: TaskReceipt, data: Map<String,Any?>? = null, image: String? = null) {
             if (finished) return
             finished = true
             if (pending === entry) pending = null
@@ -279,11 +284,12 @@ class AgentLink : Service() {
             response.put("status", if (task) receipt.wireStatus(version) else receipt.status)
             if (payload != null) response.put("result",toJson(payload))
             var frame = response.toString()
-            if (frame.length > 16000) {
+            if (frame.length > if (name in RemoteRequest.TOOLS) 60000 else 16000) {
                 response.put("status","error").put("result",toJson(mapOf("status" to "error",
                     "error" to mapOf("code" to "too_large","message" to "Result too large. Filter by app."))))
                 frame = response.toString()
             }
+            if (image != null) frame = response.put("image",image).toString()
             val sent = socket === ws && ws.send(frame)
             entry.record(if (sent) receipt.status else "interrupted", receipt, data?.get("steps") as? List<*> ?: emptyList<Any>())
         }
@@ -327,6 +333,37 @@ class AgentLink : Service() {
                             else TaskReceipt("error",if (r.problem?.code == "not_allowed") "permission_denied" else "dispatch_failed")
                         finish(receipt,r.data + listOfNotNull(r.problem?.let { "error" to it.toMap() }))
                     }
+                    return@launch
+                }
+
+                if (name in RemoteRequest.TOOLS) {
+                    fun valid() = live() && name in grants.extras(client)
+                    if (!valid()) return@launch fail("denied","permission_denied")
+                    @Suppress("UNCHECKED_CAST")
+                    val ask = RemoteRequest.parse(name,fromJson(args) as Map<String,Any?>)
+                        ?: return@launch fail("denied","invalid_arguments")
+                    if (!ScreenService.ready) return@launch fail("unavailable","target_unavailable")
+                    val store = ScreenApps(this@AgentLink)
+                    fun visible() = store.targets().filter { it.key in grants.screens(client) && store.shared(it) }
+                    val apps = visible()
+                    if (ask.app == null) return@launch finish(TaskReceipt("ok","status_read"),mapOf("apps" to apps.map { it.label }))
+                    val target = apps.singleOrNull { it.key == ask.app || it.label.equals(ask.app,true) }
+                        ?: return@launch finish(TaskReceipt("error","permission_denied"),mapOf("error" to mapOf("code" to "not_allowed",
+                            "message" to "The owner does not show this app to agents. Call view_screen without app for the list, or ask the owner to turn on Show screen to agents for it in Apps.")))
+                    AlwaysOn.wake(this@AgentLink)
+                    if (!live()) return@launch if (fresh()) fail("denied","permission_denied") else timeout()
+                    var answer: RemoteReply? = null
+                    val started = ScreenService.remote(this@AgentLink,target,client,ask,expires,
+                        { if (valid() && store.shared(target)) grants.screens(client) else emptySet() },{ answer = it }) { status ->
+                        val got = answer
+                        if (pending === entry) when {
+                            status == "expired" -> timeout()
+                            got == null -> fail("unavailable","target_unavailable")
+                            else -> finish(TaskReceipt(if (got.stopped == null) "ok" else "error",
+                                if (got.stopped == null) "action_dispatched" else "stopped",got.done),got.data,got.image)
+                        }
+                    }
+                    if (!started) fail("unavailable","busy")
                     return@launch
                 }
 
