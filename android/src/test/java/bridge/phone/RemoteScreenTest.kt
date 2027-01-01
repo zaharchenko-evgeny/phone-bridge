@@ -67,6 +67,15 @@ class RemoteScreenTest {
         assertNull(listOf(row.copy(can = listOf("scroll"))).under(10f, 10f))
     }
 
+    @Test fun scrollingReportsWhatPassedBy() {
+        fun page(vararg names: String) = Observation(names.map { Control(Operation.TAP, it) }, listOf("Restaurants"))
+        val first = page("Sushi One"); val last = page("Roll House")
+        assertEquals(listOf("Pizza Due", "Wok"), RemoteReport.passed(listOf(page("Sushi One", "Pizza Due"), page("Pizza Due", "Wok"), last), first, last))
+        assertTrue(RemoteReport.passed(emptyList(), first, last).isEmpty())
+        val many = RemoteReport.passed(List(100) { page("$it" + "x".repeat(150)) }, first, last)
+        assertTrue(many.size in 10..50)
+    }
+
     @Test fun longScreensAreShortenedWithoutRenumbering() {
         val space = ViewSpace(Box(0, 0, 1080, 2400))
         val small = RemoteReport.view("Chat", "v", space, listOf(ViewElement("Send", "Button", true, listOf("tap"), Box(0, 0, 10, 10))), listOf("Hi"))

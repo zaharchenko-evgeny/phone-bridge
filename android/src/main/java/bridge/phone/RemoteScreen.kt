@@ -112,6 +112,7 @@ object RemoteReport {
     /** Characters of names and texts in one answer. Keeps a frame inside the gateway's limit. */
     private const val NAMES = 5000
     private const val TEXTS = 3000
+    private const val PASSED = 6000
 
     /** Fixed explanations. They never contain anything from the screen. */
     val problems = mapOf(
@@ -149,6 +150,15 @@ object RemoteReport {
         val shown = texts.filter { text(it.length + 4) }
         return linkedMapOf<String, Any?>("app" to app, "view" to id, "size" to listOf(space.width, space.height),
             "elements" to rows, "text" to shown).apply { if (cut) put("shortened", true) }
+    }
+
+    /** What scrolled by between two views: every new name and text once, in reading order. */
+    fun passed(seen: List<Observation>, first: Observation, last: Observation): List<String> {
+        fun words(o: Observation) = o.controls.map { it.fullName } + o.text
+        val known = (words(first) + words(last)).toSet()
+        var left = PASSED
+        return seen.flatMap(::words).distinct().filter { it.isNotEmpty() && it !in known }
+            .takeWhile { left -= it.length + 4; left >= 0 }
     }
 
     fun stopped(index: Int, code: String) = mapOf("action" to index + 1, "code" to code, "message" to problems.getValue(code))

@@ -284,7 +284,7 @@ class AgentLink : Service() {
             response.put("status", if (task) receipt.wireStatus(version) else receipt.status)
             if (payload != null) response.put("result",toJson(payload))
             var frame = response.toString()
-            if (frame.length > 16000) {
+            if (frame.length > if (name in RemoteRequest.TOOLS) 60000 else 16000) {
                 response.put("status","error").put("result",toJson(mapOf("status" to "error",
                     "error" to mapOf("code" to "too_large","message" to "Result too large. Filter by app."))))
                 frame = response.toString()

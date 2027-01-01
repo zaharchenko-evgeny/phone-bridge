@@ -81,6 +81,8 @@ Scenario tools: device_status, list_intents, call_intent, screen_task, local_tas
 
 ## Screens for agents
 
+For an agent with `act_on_screen`, `initialize` also returns `instructions`: work step by step, report choices, and get a clear yes before an order, a payment, a message or a deletion. This is guidance for the model. The phone does not enforce it.
+
 The phone advertises `view_screen` and `act_on_screen` when at least one app has screen controls. Each call also needs the app's own **Show screen to agents** switch, and otherwise returns the code `not_allowed`.
 
 `view_screen` takes optional `app` (name or package) and `screenshot` (default true). Without `app` it returns `{apps: [...]}`. `act_on_screen` takes `app`, `view` (the ID of the agent's latest view of that app), 1 to 10 `actions` and `screenshot` (default false):
@@ -95,6 +97,6 @@ Other actions: `scroll` with `direction` (down or up) and optional `element`, `b
 {"app":"Clock","view":"77aa01ce","size":[576,1280],"elements":[{"n":1,"name":"Timer","kind":"TextView","can":["tap"],"on":true,"at":[360,1210]}],"text":["00:00"],"done":4}
 ```
 
-`at` and all coordinates are pixels of the picture, also when no picture was asked for. `shortened` marks a view that left out long parts. Actions stop at the first one that does not fit the screen. Then the status is `error`, `done` counts the actions that ran, and `stopped` has the 1-based `action`, a `code` and a `message`. Codes: stale_view, no_such_element, not_supported, changed, outside, unclear, covered, protected, nothing_scrolls, not_submitted, rejected and left_app.
+`at` and all coordinates are pixels of the picture, also when no picture was asked for. `shortened` marks a view that left out long parts. After `scroll` or `swipe`, `passed` lists the names and texts that went by and are on neither the first nor the last screen, up to 6000 characters. So several scrolls in one call are enough to read a long list. Actions stop at the first one that does not fit the screen. Then the status is `error`, `done` counts the actions that ran, and `stopped` has the 1-based `action`, a `code` and a `message`. Codes: stale_view, no_such_element, not_supported, changed, outside, unclear, covered, protected, nothing_scrolls, not_submitted, rejected and left_app.
 
 On the device socket the reply is `{id, status, result, image}`. `image` is a Base64 JPEG. The gateway forwards it as MCP image content, keeps it out of structuredContent and rejects anything that is not a JPEG.

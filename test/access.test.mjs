@@ -463,6 +463,14 @@ test(
       "device_status",
       ...seeing,
     ]);
+    const hello = async (key) =>
+      (
+        await (
+          await rpc(key, "initialize", { protocolVersion: "2025-11-25" })
+        ).json()
+      ).result;
+    assert.match((await hello(viewer.access_token)).instructions, /clear yes/);
+    assert.equal((await hello(flows.access_token)).instructions, undefined);
     const act = (...actions) => ({ app: "Chat", view: "ab12", actions });
     const back = { action: "back" };
     for (const [key, name, args] of [

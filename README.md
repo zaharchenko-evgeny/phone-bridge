@@ -43,6 +43,8 @@ The first run deploys a randomly named Worker and SQLite-backed Durable Object. 
 
 In **Apps**, turn on **Show screen to agents** for single apps. An agent that you connected can then work in them by itself, with its own model: `view_screen` returns the buttons, texts and a screenshot, and `act_on_screen` taps, types, scrolls and swipes, up to 10 actions at once. Phone Bridge needs no model API key for this.
 
+This works for longer tasks over several messages. For example: `Open my food delivery app and find where I can order rolls`, then `Order the second one`. The agent is told to name the dish, the place and the total and to wait for your yes before it orders. That is an instruction to the agent, not a lock on the phone, so keep the payment confirmation of your bank or app on.
+
 Everything such an app shows goes through your gateway to the agent and its provider. Password fields and other apps' windows are black. The switch is off for every app until you turn it on. Screenshots need Android 11 or newer.
 
 Agents connected before this version do not have these two tools. Connect them again once.

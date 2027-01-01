@@ -441,6 +441,8 @@ class ScreenService : AccessibilityService() {
         var done = 0
         var problem: String? = null
         var before: Observation? = null
+        // Several scrolls in one request would otherwise hide everything between the first and the last screen.
+        val passed = mutableListOf<Observation>()
         if (request.actions.isNotEmpty()) {
             val view = shown?.takeIf { it.id == request.view && it.client == client && it.target == target.key && !opened }
             if (view == null) problem = "stale_view"
@@ -451,6 +453,8 @@ class ScreenService : AccessibilityService() {
                 done++
                 before = view.seen
                 settle.await(acted)
+                if (action is RemoteAction.Scroll || action is RemoteAction.Swipe)
+                    current()?.takeIf { it.windowId == view.window }?.let { passed.add(read(it).observation) }
             }
         }
         fun lost(): String {
@@ -477,6 +481,7 @@ class ScreenService : AccessibilityService() {
         val id = java.util.UUID.randomUUID().toString().take(8)
         val data = RemoteReport.view(target.label, id, space, rows, snap.text)
         if (request.actions.isNotEmpty()) data["done"] = done
+        before?.let { RemoteReport.passed(passed, it, snap.observation) }?.takeIf { it.isNotEmpty() }?.let { data["passed"] = it }
         problem?.let { data["stopped"] = RemoteReport.stopped(done, it) }
         var image: String? = null
         if (request.screenshot) {
