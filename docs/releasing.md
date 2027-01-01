@@ -45,3 +45,15 @@ git push origin v0.10.0
 Without the signing variables, `gradle -p android assembleRelease` produces an unsigned APK. To sign locally, set `SIGNING_KEYSTORE_PATH`, `SIGNING_STORE_PASSWORD`, `SIGNING_KEY_ALIAS` and `SIGNING_KEY_PASSWORD` in the shell first.
 
 Note: the first signed install replaces debug builds only after you uninstall them, because the signing key differs.
+
+## Laya model files
+
+The app installs Laya from the release `laya-android-v1` of this repository: `policy.onnx` and `tokenizer.bin`, made by [export_bridge.py](../model-lab/laya/export_bridge.py). Their sizes and SHA-256 are pinned in [Laya.kt](../android/src/main/java/bridge/phone/Laya.kt), so a different export needs new values there. Publish the files once. Either run the **Laya model** workflow in the Actions tab (it exports on Linux, checks the hashes and creates the release), or publish an existing export:
+
+```sh
+cd .private/laya/bridge
+shasum -a 256 policy.onnx tokenizer.bin   # must match Laya.kt
+gh release create laya-android-v1 policy.onnx tokenizer.bin --latest=false --prerelease \
+  --title "Laya Android for Phone Bridge" \
+  --notes "ONNX export of ByunByun/laya-android (Apache-2.0), built on Laya by Convai Innovations and mmBERT-base (MIT)."
+```

@@ -1,0 +1,48 @@
+name: Laya model
+
+# Run by hand, once. Exports the pinned Laya Android weights and publishes the two files that the app installs.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Download the pinned weights
+        run: |
+          mkdir -p .private/laya/encoder .private/laya/tokenizer
+          cd .private/laya
+          base=https://huggingface.co/ByunByun/laya-android/resolve/5a03b2bc4220ec786a00a87eacdaa75cb844bd6b
+          for f in model.safetensors rl_agent_config.json encoder/config.json tokenizer/tokenizer.json tokenizer/tokenizer_config.json tokenizer/special_tokens_map.json; do
+            curl -fsSL --retry 3 "$base/$f" -o "$f"
+          done
+          cp ../../model-lab/laya/trials.tsv .
+      - name: Export
+        run: |
+          pip install -r model-lab/laya/requirements.txt
+          cd .private/laya
+          python -I ../../model-lab/laya/export_bridge.py
+      - name: Accept only files that the app accepts
+        run: |
+          cd .private/laya/bridge
+          sha256sum policy.onnx tokenizer.bin
+          for f in policy.onnx tokenizer.bin; do
+            hash=$(sha256sum "$f" | cut -d' ' -f1)
+            grep -q "$hash" "$GITHUB_WORKSPACE/android/src/main/java/bridge/phone/Laya.kt" || {
+              echo "::error::$f has a hash that Laya.kt does not list. Check it with layaCheck before adding it."; exit 1; }
+          done
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd .private/laya/bridge
+          gh release create laya-android-v1 policy.onnx tokenizer.bin --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "Laya Android for Phone Bridge" \
+            --notes "ONNX export of ByunByun/laya-android (Apache-2.0), built on Laya by Convai Innovations (Apache-2.0) and mmBERT-base (MIT)."

@@ -19,7 +19,8 @@ class LocalActivity : PhoneUi() {
     private val catalog by lazy { ToolCatalog(applicationContext) }
     private val gemma by lazy { Gemma(applicationContext, catalog) }
     private val nano by lazy { Nano(catalog) }
-    private val agent by lazy { LocalAgent(nano, gemma, gemma.supported, Laya(applicationContext)) }
+    private val laya by lazy { Laya(applicationContext) }
+    private val agent by lazy { LocalAgent(nano, gemma, gemma.supported, laya, LiveMode(applicationContext)) }
     /** Android supports Gemini Nano here, but AICore has not downloaded it yet. */
     private var nanoDownloadable = false
     private val voice = VoiceRequest()
@@ -43,6 +44,7 @@ class LocalActivity : PhoneUi() {
     private lateinit var detail: TextView
     private lateinit var install: Button
     private lateinit var nanoSetup: Button
+    private lateinit var layaSetup: Button
     private lateinit var keyboard: Button
     private lateinit var examples: LinearLayout
     private lateinit var focus: TextView
@@ -114,9 +116,11 @@ class LocalActivity : PhoneUi() {
         setup = body.panel(true)
         setup.illustration()
         setup.label("On-device assistant",22f)
-        setup.label("Gemma runs on your phone. Use Wi-Fi, keep this screen open and allow 4 GB of free space.")
+        setup.label("Laya is a small, fast model made for Android screens. It runs on your phone. Use Wi-Fi and keep this screen open.")
+        layaSetup = setup.button("Install Laya · 358 MB",true) { downloadLaya() }
+        setup.label("Gemma also understands free-form requests, but it is slower. It needs 4 GB of free space.",14f)
         nanoSetup = setup.button("Use Gemini Nano · Android downloads it",true) { downloadNano(nanoSetup) }
-        install = setup.button("Install Gemma · 2.48 GB",true) { download() }
+        install = setup.button("Install Gemma · 2.48 GB") { download() }
         main = column().apply { gravity = Gravity.CENTER }
         body.addView(main,LinearLayout.LayoutParams(-1,-2,1f))
         mic = VoiceButton(this,primary,onPrimary)
@@ -138,10 +142,12 @@ class LocalActivity : PhoneUi() {
 
     private fun render() {
         val state = model
-        val ready = state == Availability.NANO || state == Availability.GEMMA
+        val ready = state?.ready == true
         badge.text = when (state) {
             Availability.GEMMA -> "Gemma"
             Availability.NANO -> "Nano"
+            Availability.LAYA -> "Laya"
+            Availability.LIVE -> "Live"
             Availability.INSTALL -> "Setup"
             Availability.UNSUPPORTED -> "Unavailable"
             null -> "Checking…"
@@ -155,7 +161,9 @@ class LocalActivity : PhoneUi() {
         val count = (catalog.apps().filter(catalog::approved).map { it.target } + targets.map { it.key }).distinct().size
         apps.text = if (count == 1) "1 app" else "$count apps"
         focus.visibility = if (ready) View.VISIBLE else View.GONE
-        setup.visibility = if (state == Availability.INSTALL) View.VISIBLE else View.GONE
+        setup.visibility = if (state == Availability.INSTALL || state == Availability.UNSUPPORTED && laya.supported) View.VISIBLE else View.GONE
+        layaSetup.visibility = if (laya.supported) View.VISIBLE else View.GONE
+        install.visibility = if (gemma.supported) View.VISIBLE else View.GONE
         nanoSetup.visibility = if (nanoDownloadable) View.VISIBLE else View.GONE
         main.visibility = if (ready || state == Availability.UNSUPPORTED) View.VISIBLE else View.GONE
         mic.visibility = if (ready) View.VISIBLE else View.GONE
@@ -358,9 +366,9 @@ class LocalActivity : PhoneUi() {
             render()
             voiceError?.let { detail.text = it }
             voiceError = null
-            if (text != null && unlocked() && (model == Availability.GEMMA || model == Availability.NANO)) submit(text)
+            if (text != null && unlocked() && model?.ready == true) submit(text)
             if (scenarioJob?.isActive == true) { mic.working = true; headline.text = "Running scenario…"; detail.text = "Tap to cancel" }
-            else if (intent?.action == "bridge.phone.OPEN_AGENTS" || model == Availability.GEMMA || model == Availability.NANO) debugScenario(intent)
+            else if (intent?.action == "bridge.phone.OPEN_AGENTS" || model?.ready == true) debugScenario(intent)
             showPending()
         }
     }
@@ -394,7 +402,23 @@ class LocalActivity : PhoneUi() {
         }
     }
 
+    private fun downloadLaya() {
+        if (installing) return
+        installing = true
+        layaSetup.isEnabled = false
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        task = scope.launch {
+            val error = laya.installError { p -> runOnUiThread { if (installing) layaSetup.text = "Downloading · $p%" } }
+            installing = false
+            layaSetup.isEnabled = true
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            if (error == null) { model = withContext(Dispatchers.IO) { agent.availability() }; render(); AgentLink.modelChanged() }
+            else layaSetup.text = error
+        }
+    }
+
     private fun download() {
+        if (installing) return
         install.isEnabled = false
         installing = true
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -443,14 +467,16 @@ class LocalActivity : PhoneUi() {
             }
             // Let the speech or text dialog return focus before launching.
             val token = ++epoch
+            var loop: LoopResult? = null
             headline.postDelayed({
                 if (visible && token == epoch && unlocked() &&
-                    !ScreenService.start(this,screen,agent,System.currentTimeMillis()+ScreenService.MAX_TASK_MS,null) { result ->
+                    !ScreenService.start(this,screen,agent,System.currentTimeMillis()+ScreenService.MAX_TASK_MS,null, onLoopResult = { loop = it }) { result ->
                         lastOutcome = when (result) {
                             "launched" -> "Goal reached and checked"
                             "expired" -> "Screen task timed out"
                             "denied" -> "Screen task stopped"
-                            else -> "Goal not reached"
+                            // Live reports its own fixed reasons, such as a rejected key.
+                            else -> loop?.reason?.takeIf { "OpenAI" in it } ?: "Goal not reached"
                         }
                         outcomeUntil = SystemClock.elapsedRealtime() + 15000
                         if (visible) render()

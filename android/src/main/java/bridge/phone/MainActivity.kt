@@ -23,7 +23,8 @@ class MainActivity : PhoneUi(), AgentLink.Ui {
     companion object { const val CLOUDFLARE = "https://api.cloudflare.com" }
     private val catalog by lazy { ToolCatalog(applicationContext) }
     private val gemma by lazy { Gemma(applicationContext, catalog) }
-    private val agent by lazy { LocalAgent(Nano(catalog), gemma, gemma.supported, Laya(applicationContext)) }
+    private val laya by lazy { Laya(applicationContext) }
+    private val agent by lazy { LocalAgent(Nano(catalog), gemma, gemma.supported, laya, LiveMode(applicationContext)) }
     private val grants by lazy { Grants(applicationContext, catalog) }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var ready = false
@@ -59,14 +60,18 @@ class MainActivity : PhoneUi(), AgentLink.Ui {
             else "No Android speech provider installed. You can type a task instead.",14f)
         scope.launch {
             val state = withContext(Dispatchers.IO) { agent.availability() }
-            ready = state == Availability.GEMMA || state == Availability.NANO
+            ready = state.ready
             model.text = when (state) {
                 Availability.GEMMA -> "Gemma 4 E2B · On device"
                 Availability.NANO -> "Gemini Nano · On device"
+                Availability.LAYA -> "Laya · Screen control on device"
+                Availability.LIVE -> "Live · Cloud model"
                 Availability.INSTALL -> "Local model · Not installed"
                 Availability.UNSUPPORTED -> "Local model unavailable"
             }
         }
+        screenModel(body.panel())
+        live(body.panel())
         body.button("Request history") {
             val history = AgentHistory(this)
             AlertDialog.Builder(this).setTitle("Recent agent requests")
@@ -75,6 +80,69 @@ class MainActivity : PhoneUi(), AgentLink.Ui {
                 .setNeutralButton("Clear history") { _, _ -> history.clear() }.show()
         }
         return body
+    }
+
+    /** Laya: the local model made for accessibility trees. Installed here, without a computer. */
+    private fun screenModel(box: LinearLayout) {
+        if (!laya.supported) return box.label("Fast screen control needs a 64-bit phone.",15f).let { }
+        box.label("Fast screen control",20f)
+        if (laya.installed()) { box.label("Laya is installed. It picks buttons on this phone, without the internet.",15f); return }
+        box.label("Laya is a small model made for Android screens. It works in apps on this phone, without the internet. " +
+            "It does not write text or answer questions.",15f)
+        lateinit var button: Button
+        button = box.button("Install Laya · 358 MB",true) {
+            button.isEnabled = false
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            scope.launch {
+                val error = laya.installError { p -> runOnUiThread { button.text = "Downloading · $p%" } }
+                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                if (error == null) { box.removeAllViews(); screenModel(box); ready = true; AgentLink.modelChanged() }
+                else { button.isEnabled = true; button.text = error }
+            }
+        }
+    }
+
+    private fun live(box: LinearLayout) {
+        val settings = LiveMode(this)
+        fun draw() {
+            box.removeAllViews()
+            box.label("Live mode",20f)
+            if (settings.hasKey) {
+                box.label("Your OpenAI key is stored on this phone. Turn Live on for single apps in Apps.",15f)
+                box.button("Model · ${settings.model}") {
+                    val input = EditText(this).apply { setText(settings.model); isSingleLine = true }
+                    AlertDialog.Builder(this).setTitle("OpenAI model").setView(input)
+                        .setPositiveButton("Save") { _, _ ->
+                            if (!settings.setModel(input.text.toString().trim()))
+                                Toast.makeText(this,"Check the model name.",Toast.LENGTH_SHORT).show()
+                            draw()
+                        }.setNegativeButton("Cancel",null).show()
+                }
+                box.button("Remove key") { settings.forget(); AgentLink.modelChanged(); draw() }
+                return
+            }
+            box.label("Optional. An OpenAI model works in apps you choose: it can write text and handle longer tasks. " +
+                "The contents of those apps are sent to OpenAI during a task, and you pay with your own key. Off for every app until you turn it on.",15f)
+            val key = EditText(this).apply {
+                hint = "OpenAI API key"
+                textSize = 15f
+                minHeight = dp(54)
+                isSingleLine = true
+                isSaveEnabled = false
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                setOnFocusChangeListener { _, focused -> secure(focused) }
+                box.addView(this)
+            }
+            box.button("Save key") {
+                val value = key.text.toString().filterNot { it.isWhitespace() }
+                if (!settings.setKey(value)) return@button Toast.makeText(this,"Check the key. It starts with sk-.",Toast.LENGTH_SHORT).show()
+                key.text.clear()
+                key.clearFocus()
+                secure(false)
+                draw()
+            }
+        }
+        draw()
     }
 
     private fun restore() {

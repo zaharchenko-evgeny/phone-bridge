@@ -213,3 +213,11 @@ Before: 5 of 15 done and 1 false done. After: 8 of 15 done and no false done. Ti
 **Completion.** Laya rarely ranks DONE first, and its yes/no question answered yes on almost every screen, so it is not used. The DONE probability separates finished from unfinished screens better, but not cleanly. The driver counts a goal done when DONE reaches 0.5, when an element the goal names became selected, when the option Laya chose became selected and DONE is at least 0.05, when the typed search text appears in new results, or, for a place lookup, when the details page shows detail actions and the requested name. The loop's existing guard still rejects a screen that offers the goal's own verb, such as Start. These rules are hypotheses tuned on a few synthetic and emulator screens.
 
 **Not measured.** Pixel 11 Pro latency and memory, Google Maps on a real phone, energy, and tasks outside AndroidControl-like apps.
+
+## Faster loop, Laya install and Live mode, 2027-01-01
+
+**Verified in unit tests only.** The wait after an action follows accessibility events instead of a fixed 700 ms plus two equal reads 250 ms apart. On a virtual clock, the new wait is 140 ms after a single event, 260 ms without an event and 1200 ms on a screen that never rests. An action without visible effect takes 0.9 s. The Live driver passes its protocol tests against a local HTTP server: batches, composed text, malformed answers, fixed error messages and cancellation.
+
+**Measured on a Linux x86-64 container with 4 cores.** A Linux export of the pinned weights has the same size as the macOS one and another hash, and it is byte-identical when repeated on that machine. With the Kotlin code of the app it gives the same tokens as the Python package and 20 of 20 golden decisions, median 286 ms. The simulated screens give 10 of 12 as before; the same two fail (Russian stopwatch, 1-minute timer). Model time was 0.8–1.3 s for tasks with one to three actions. These numbers do not predict a phone.
+
+**Not measured.** Real task times on a phone or emulator, the gain from keeping Laya loaded, memory during these 3 minutes, and any request to OpenAI: answer quality, latency and cost. The default model name comes from the vendor SDK and was not called. The 120, 250 and 900 ms values are hypotheses. In debug builds, logcat with the tag BridgeLoop shows the time of every action.

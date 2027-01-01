@@ -14,6 +14,8 @@ interface ScreenPort {
     suspend fun observe(): Observation?
     /** Perform menu item [number] (one-based) of [seen]. Null means denied or stale, false means it failed. */
     suspend fun perform(number: Int, seen: Observation): Boolean?
+    /** Enter [text] composed by the model into field [number]. Only a port in Live mode supports it. */
+    suspend fun type(number: Int, seen: Observation, text: String): Boolean? = null
 }
 
 data class ToolSpec(val name: String, val description: String, val integers: Map<String, String> = emptyMap())
@@ -40,9 +42,14 @@ interface Reasoner {
     suspend fun write(system: String, text: String): String?
 }
 
+/** One action of a batch. [text] is set only for an open text field (Live mode). */
+data class Move(val number: Int, val text: String? = null)
+
 sealed interface Decision {
     /** One-based menu number. */
     data class Choose(val number: Int) : Decision
+    /** Several actions on the same menu, in order. They stop when the next one is no longer on the screen. */
+    data class Act(val moves: List<Move>) : Decision
     data object Reached : Decision
     data object GiveUp : Decision
     data object Invalid : Decision
@@ -57,6 +64,13 @@ interface Driver {
     suspend fun <T> session(block: suspend () -> T): T = block()
     /** How many screen elements one observation offers at most. */
     val limit: Int get() = 24
+    /** How many read-only texts one observation holds at most, and how long one label may be. */
+    val texts: Int get() = 24
+    val chars: Int get() = 48
+    /** Whether the model may write its own text into fields. False: only the requester's literals. */
+    val composes: Boolean get() = false
+    /** Whether to check for completion after every visible change. False: only when the model reports it. */
+    val checksEachStep: Boolean get() = true
     /** The goal to pursue and an optional short plan. */
     suspend fun plan(request: String, o: Observation): Pair<String, List<String>>
     /** [doneRejected] is true when a check on this same screen found the goal not complete yet. */
@@ -142,7 +156,8 @@ object LoopPrompts {
     )
 
     fun describe(c: Control) = when (c.op) {
-        Operation.TYPE -> "TYPE \"${c.text}\" into ${c.label.ifEmpty { "text field" }}"
+        Operation.TYPE -> if (c.text == null) "TYPE text into ${c.label.ifEmpty { "text field" }}"
+            else "TYPE \"${c.text}\" into ${c.label.ifEmpty { "text field" }}"
         Operation.BACK -> "BACK (system back)"
         else -> "${c.op} ${c.label}"
     } + if (c.selected) " (selected)" else ""
@@ -305,7 +320,8 @@ object LoopPrompts {
 class AgentLoop(
     private val maxActions: Int = 12,
     private val maxRejections: Int = 2,
-    private val maxInvalid: Int = 2
+    private val maxInvalid: Int = 2,
+    private val maxStale: Int = 5
 ) {
     suspend fun run(request: String, screen: ScreenPort, model: Reasoner, progress: (Progress) -> Unit = {}): LoopResult =
         run(request, screen, LlmDriver(model), progress)
@@ -325,6 +341,7 @@ class AgentLoop(
         var note: String? = null
         var rejections = 0
         var invalid = 0
+        var stale = 0
         var rejectedOn: Observation? = null
         while (true) {
             val decision = driver.next(goal, plan, steps, seen, note, rejectedOn == seen)
@@ -341,35 +358,56 @@ class AgentLoop(
                     if (++invalid > maxInvalid) return finish(Outcome.FAILED, "no valid decision")
                     note = "Your last answer was not a valid menu number. Call exactly one tool."
                 }
-                is Decision.Choose -> {
-                    val number = decision.number
-                    if (number !in 1..seen.controls.size || seen.controls.count { it == seen.controls[number - 1] } != 1) {
+                is Decision.Choose, is Decision.Act -> {
+                    val moves = if (decision is Decision.Act) decision.moves else listOf(Move((decision as Decision.Choose).number))
+                    val menu = seen
+                    if (moves.isEmpty() || moves.any { m -> m.number !in 1..menu.controls.size ||
+                            menu.controls.count { it == menu.controls[m.number - 1] } != 1 }) {
                         if (++invalid > maxInvalid) return finish(Outcome.FAILED, "no valid decision")
                         note = "Your last answer was not a valid menu number. Call exactly one tool."
                         continue
                     }
-                    if (steps.size >= maxActions) return finish(Outcome.LIMIT, "action limit")
-                    val control = seen.controls[number - 1]
-                    // A missing screen change does not prove a tap had no external effect.
-                    if (steps.lastOrNull()?.let { it.control == control && it.effect in setOf(NO_CHANGE,FAILED_ACTION) } == true)
-                        return finish(Outcome.FAILED, "repeated action without effect")
-                    // Toggling between two actions (Start, Pause, Start…) is not progress.
-                    val recent = (steps.takeLast(3).map { it.control } + control)
-                    if (recent.size == 4 && recent[0] == recent[2] && recent[1] == recent[3] && recent[0] != recent[1])
-                        return finish(Outcome.FAILED, "alternating between two actions")
-                    progress(Progress.Acting(steps.size + 1, control))
-                    val ok = screen.perform(number, seen) ?: return finish(Outcome.STOPPED, "denied before action")
-                    val next = screen.observe() ?: return finish(Outcome.STOPPED, "context lost")
-                    val effect = when {
-                        !ok -> FAILED_ACTION
-                        else -> LoopPrompts.change(seen, next)
-                    }
-                    steps.add(Step(control, effect))
-                    seen = next
-                    // Small models rarely announce success on their own. Check after every visible change.
-                    if (ok && effect != NO_CHANGE) {
-                        if (verify(request, seen, initial, steps, driver, progress)) return finish(Outcome.DONE, "verified after action")
-                        rejectedOn = seen
+                    for ((i, move) in moves.withIndex()) {
+                        val item = menu.controls[move.number - 1]
+                        // Later actions of a batch were chosen on the first screen. They run only while the same
+                        // control is still there exactly once. Otherwise the model looks at the new screen first.
+                        val number = if (i == 0) move.number else seen.controls.indices.singleOrNull { seen.controls[it] == item }?.plus(1)
+                        if (number == null) {
+                            note = "The screen changed, so the rest of your actions did not run. Continue from the current screen."
+                            break
+                        }
+                        if (steps.size >= maxActions) return finish(Outcome.LIMIT, "action limit")
+                        val control = if (move.text != null) item.copy(text = move.text) else item
+                        // A missing screen change does not prove a tap had no external effect.
+                        if (steps.lastOrNull()?.let { it.control == control && it.effect in setOf(NO_CHANGE,FAILED_ACTION) } == true)
+                            return finish(Outcome.FAILED, "repeated action without effect")
+                        // Toggling between two actions (Start, Pause, Start…) is not progress.
+                        val recent = (steps.takeLast(3).map { it.control } + control)
+                        if (recent.size == 4 && recent[0] == recent[2] && recent[1] == recent[3] && recent[0] != recent[1])
+                            return finish(Outcome.FAILED, "alternating between two actions")
+                        progress(Progress.Acting(steps.size + 1, control))
+                        val ok = if (move.text != null) screen.type(number, seen, move.text) else screen.perform(number, seen)
+                        if (ok == null) {
+                            // Denied, or the screen moved on while the model was choosing. Nothing was touched.
+                            val fresh = screen.observe() ?: return finish(Outcome.STOPPED, "denied before action")
+                            if (fresh == seen || ++stale > maxStale) return finish(Outcome.STOPPED, "denied before action")
+                            seen = fresh
+                            note = "The screen changed before your action, so it did not run. Choose again."
+                            break
+                        }
+                        val next = screen.observe() ?: return finish(Outcome.STOPPED, "context lost")
+                        val effect = when {
+                            !ok -> FAILED_ACTION
+                            else -> LoopPrompts.change(seen, next)
+                        }
+                        steps.add(Step(control, effect))
+                        seen = next
+                        // Small models rarely announce success on their own. Check after every visible change.
+                        if (ok && effect != NO_CHANGE && driver.checksEachStep) {
+                            if (verify(request, seen, initial, steps, driver, progress)) return finish(Outcome.DONE, "verified after action")
+                            rejectedOn = seen
+                        }
+                        if (!ok) break
                     }
                 }
             }
@@ -379,6 +417,8 @@ class AgentLoop(
     private suspend fun verify(goal: String, seen: Observation, start: Observation, steps: List<Step>, driver: Driver,
                                progress: (Progress) -> Unit): Boolean {
         progress(Progress.Checking)
+        // These word lists catch mistakes of small models. A cloud model cites evidence that its driver checks.
+        if (!driver.checksEachStep) return driver.verify(goal, seen, start, steps, progress)
         val pending = LoopPrompts.pending(goal, seen)
         if (pending != null && !(LoopPrompts.wantsDetails(goal) &&
             pending.lowercase() in setOf("search","поиск","suchen"))) return false

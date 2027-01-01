@@ -75,13 +75,15 @@ class AgentLink : Service() {
             context.startForegroundService(Intent(context, AgentLink::class.java))
         }
         fun stop(context: Context) { context.stopService(Intent(context, AgentLink::class.java)) }
+        /** A model was installed or Live changed: tell the gateway whether local_task can run now. */
+        fun modelChanged() { instance?.let { link -> link.socket?.let(link::checkModel) } }
         fun send(json: String) = instance?.socket?.send(json) == true
     }
 
     private val catalog by lazy { ToolCatalog(applicationContext) }
     private val grants by lazy { Grants(applicationContext, catalog) }
     private val gemma by lazy { Gemma(applicationContext, catalog) }
-    private val agent by lazy { LocalAgent(Nano(catalog), gemma, gemma.supported, Laya(applicationContext)) }
+    private val agent by lazy { LocalAgent(Nano(catalog), gemma, gemma.supported, Laya(applicationContext), LiveMode(applicationContext)) }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val main = Handler(Looper.getMainLooper())
     private val http = OkHttpClient.Builder().followRedirects(false).pingInterval(30, TimeUnit.SECONDS).build()
@@ -171,13 +173,7 @@ class AgentLink : Service() {
                     ready = false
                     report(webSocket)
                     webSocket.send("""{"type":"list"}""")
-                    scope.launch {
-                        val state = withContext(Dispatchers.IO) { agent.availability() }
-                        if (socket === webSocket) {
-                            ready = state == Availability.GEMMA || state == Availability.NANO
-                            report(webSocket)
-                        }
-                    }
+                    checkModel(webSocket)
                 }
             }
             override fun onMessage(webSocket: WebSocket, text: String) {
@@ -229,6 +225,13 @@ class AgentLink : Service() {
                 android.util.Log.i("BridgeGateway", "gateway updated")
             }.onFailure { android.util.Log.w("BridgeGateway", "update failed: ${it.javaClass.simpleName}") }
         }.start()
+    }
+
+    private fun checkModel(ws: WebSocket) {
+        scope.launch {
+            val state = withContext(Dispatchers.IO) { agent.availability() }
+            if (socket === ws) { ready = state.ready; report(ws) }
+        }
     }
 
     private fun report(ws: WebSocket) {

@@ -16,6 +16,8 @@ class ScreenService : AccessibilityService() {
     companion object {
         const val TARGET = "com.android.deskclock"
         const val MAX_TASK_MS = 180_000L
+        /** How long the target app may take to come to the front. */
+        private const val START_MS = 4000L
         private var connected: ScreenService? = null
         val ready get() = connected != null
         fun stopFor(key: String) { connected?.takeIf { it.active == key }?.session?.cancel() }
@@ -65,7 +67,13 @@ class ScreenService : AccessibilityService() {
             if (runCatching { wm.addView(view, params) }.isSuccess) keeper = view
         } else if (!want) keeper?.let { runCatching { wm.removeView(it) }; keeper = null }
     }
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+    /** When the target app last reported a change. The event itself is not read or kept. */
+    @Volatile private var lastEvent = 0L
+    /** How long one label may be during the current task. */
+    private var chars = 48
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (active != null && event?.packageName == active) lastEvent = SystemClock.elapsedRealtime()
+    }
     override fun onInterrupt() { session?.cancel() }
     private fun detach() {
         if (connected === this) connected = null
@@ -87,6 +95,9 @@ class ScreenService : AccessibilityService() {
             apps.approved(target), grant?.invoke())
         if (!allowed(target.key)) return false
         active = target.key
+        lastEvent = 0
+        // Load the model while the app opens, so the first decision does not wait for it.
+        if (agent != null) scope.launch(Dispatchers.Default) { runCatching { agent.warm(target) } }
         try {
             // Keep the current screen when the target is already in front, for example after an intent
             // opened one of its pages. Otherwise start it from its launcher entry.
@@ -100,11 +111,12 @@ class ScreenService : AccessibilityService() {
         session = scope.launch {
             var result = "denied"
             try {
-                for (attempt in 1..16) {
-                    delay(180)
-                    val root = rootInActiveWindow ?: continue
-                    if (root.packageName == packageName) continue
-                    if (!allowed(root.packageName.toString())) break
+                // Wait for the target to come to the front. Until then only the package name in front is read.
+                val opened = SystemClock.elapsedRealtime()
+                while (SystemClock.elapsedRealtime() - opened < START_MS) {
+                    delay(40)
+                    if (!allowed(target.key)) break
+                    if (rootInActiveWindow?.packageName != target.key) continue
                     result = operate(task, agent, ::allowed, onLoopResult)
                     break
                 }
@@ -128,6 +140,7 @@ class ScreenService : AccessibilityService() {
         active = null
         session = null
         progress = null
+        chars = 48
         runCatching { serviceInfo = serviceInfo.apply { packageNames = arrayOf(packageName) } }
     }
 
@@ -138,7 +151,7 @@ class ScreenService : AccessibilityService() {
     }
 
     private fun clean(value: CharSequence?) = value?.toString()
-        ?.filterNot { it.isISOControl() || it.category == CharCategory.FORMAT }?.trim()?.take(48).orEmpty()
+        ?.filterNot { it.isISOControl() || it.category == CharCategory.FORMAT }?.trim()?.take(chars).orEmpty()
 
     private fun own(node: Node) = clean(node.text ?: node.contentDescription ?: node.hintText)
 
@@ -167,7 +180,8 @@ class ScreenService : AccessibilityService() {
         return Triple(ElementName.split(parts), checked, checkable)
     }
 
-    private fun snapshot(root: Node, literals: List<String>, back: Boolean, limit: Int = 24): Snapshot {
+    private fun snapshot(root: Node, literals: List<String>, back: Boolean, limit: Int = 24, texts: Int = 24,
+                         composes: Boolean = false): Snapshot {
         val result = mutableListOf<Option>()
         val text = mutableListOf<String>()
         var remaining = limit * 10
@@ -193,7 +207,12 @@ class ScreenService : AccessibilityService() {
                 if (node.isEditable) {
                     val variation = node.inputType and InputType.TYPE_MASK_VARIATION
                     if (Node.ACTION_SET_TEXT in actions && variation !in setOf(16, 128, 144, 224))
-                        literals.forEach { add(Operation.TYPE, it) }
+                        if (composes) {
+                            add(Operation.TYPE)
+                            // What the field holds now, so the model can see its own text arrive.
+                            clean(node.text).takeIf { it.isNotEmpty() && !node.isShowingHintText && text.size < texts }
+                                ?.let { text.add("${label.ifEmpty { "text field" }}: $it") }
+                        } else literals.forEach { add(Operation.TYPE, it) }
                     return
                 }
                 val clickable = node.isClickable && label.isNotEmpty() && Node.ACTION_CLICK in actions
@@ -201,12 +220,12 @@ class ScreenService : AccessibilityService() {
                 if (clickable && !inner?.first?.first.isNullOrEmpty()) {
                     // The row is one control. Its switch state is state text, so turning it on is visible
                     // evidence. Its child texts are not repeated as state.
-                    if (on && text.size < 24) "$label [on]".takeIf { t -> text.none { it.equals(t, true) } }?.let(text::add)
+                    if (on && text.size < texts) "$label [on]".takeIf { t -> text.none { it.equals(t, true) } }?.let(text::add)
                     return
                 }
-                // Read-only visible text lets the model verify the outcome. It stays on the device.
+                // Read-only visible text lets the model verify the outcome. It leaves the device only in Live mode.
                 // Selection is state too, such as the current tab. Mark it the same way as selected controls.
-                if (!clickable && text.size < 24) clean(node.text ?: node.contentDescription).takeIf { it.isNotEmpty() }
+                if (!clickable && text.size < texts) clean(node.text ?: node.contentDescription).takeIf { it.isNotEmpty() }
                     ?.let { it + if (node.isSelected || node.isChecked) " [on]" else "" }
                     ?.takeIf { t -> text.none { it.equals(t, true) } }?.let(text::add)
                 if (node.isScrollable) {
@@ -229,43 +248,56 @@ class ScreenService : AccessibilityService() {
         fun current() = rootInActiveWindow?.takeIf { allowed(it.packageName.toString()) }
         if (agent == null) return shortcut(::current)
         val literals = ScreenPolicy.literals(task.request)
-        val driver = agent.driver(task.target.label) ?: return "unavailable"
+        val driver = agent.driver(task.target) ?: return "unavailable"
+        chars = driver.chars
+        fun read(root: Node) = snapshot(root,literals,true,driver.limit,driver.texts,driver.composes)
         var last: Snapshot? = null
+        var acted = SystemClock.elapsedRealtime()
+        val settle = Settle({ SystemClock.elapsedRealtime() }, { delay(it) }, { lastEvent })
         val port = object : ScreenPort {
             override suspend fun observe(): Observation? {
-                delay(if (last == null) 650 else 700)
-                // Let the screen settle: wait until two reads agree, at most a few times.
-                var previous: Snapshot? = null
-                repeat(4) {
-                    val root = current() ?: return null
-                    val snap = snapshot(root,literals,true,driver.limit)
-                    if (previous?.observation == snap.observation) { last = snap; return snap.observation }
-                    previous = snap
-                    delay(250)
+                val before = last?.observation
+                while (true) {
+                    settle.await(acted)
+                    val snap = read(current() ?: return null)
+                    val waited = SystemClock.elapsedRealtime() - acted
+                    // An app that is still opening has nothing to choose from, and a slow app may show the
+                    // effect of an action late. Give both a little more time, but never a fixed delay.
+                    val pending = if (snap.options.none { it.node != null }) waited < Settle.EMPTY
+                        else before == snap.observation && waited < Settle.EFFECT
+                    if (!pending) { last = snap; return snap.observation }
+                    delay(60)
                 }
-                last = previous
-                return previous?.observation
             }
-            override suspend fun perform(number: Int, seen: Observation): Boolean? {
+            override suspend fun perform(number: Int, seen: Observation) = act(number, seen, null)
+            override suspend fun type(number: Int, seen: Observation, text: String) =
+                if (driver.composes && text.isNotEmpty() && text.length <= LiveDriver.MAX_TEXT) act(number, seen, text) else null
+
+            private suspend fun act(number: Int, seen: Observation, written: String?): Boolean? {
+                acted = SystemClock.elapsedRealtime()
                 val before = last?.takeIf { it.observation == seen } ?: return null
                 val fresh = current()?.takeIf { it.windowId == before.window } ?: return null
-                val choices = snapshot(fresh,literals,true,driver.limit)
+                val choices = read(fresh)
                 if (!ScreenPolicy.stable(number,seen.controls,choices.observation.controls)) return null
                 val (choice,node) = choices.options[number-1]
                 if (!LoopPrompts.actionAllowed(task.request, choice)) return null
+                if ((written != null || choice.text == null) && (written != null) != (choice.op == Operation.TYPE)) return null
                 currentCoroutineContext().ensureActive()
                 if (choice.op == Operation.BACK) return performGlobalAction(GLOBAL_ACTION_BACK)
                 if (node == null || before.options[number-1].node != node || !node.refresh() || !node.isEnabled ||
                     !node.isVisibleToUser || node.isPassword ||
                     (Build.VERSION.SDK_INT >= 34 && node.isAccessibilityDataSensitive) ||
                     node.packageName != active || current()?.windowId != before.window) return null
+                acted = SystemClock.elapsedRealtime()
                 return when (choice.op) {
                     Operation.TAP -> node.performAction(Node.ACTION_CLICK)
                     Operation.FORWARD -> node.performAction(Node.ACTION_SCROLL_FORWARD)
                     Operation.BACKWARD -> node.performAction(Node.ACTION_SCROLL_BACKWARD)
                     Operation.TYPE -> {
-                        val typed = choice.text in literals && node.performAction(Node.ACTION_SET_TEXT, Bundle().apply {
-                            putCharSequence(Node.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, requireNotNull(choice.text))
+                        // Local models only pick the requester's own words. Live mode may write text itself.
+                        val value = written ?: choice.text?.takeIf { it in literals }
+                        val typed = value != null && node.performAction(Node.ACTION_SET_TEXT, Bundle().apply {
+                            putCharSequence(Node.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
                         })
                         // Search fields often require an IME submission to replace suggestions with results.
                         // Only submit for an explicit search request and an advertised action.
@@ -287,18 +319,25 @@ class ScreenService : AccessibilityService() {
         val report = progress
         // Debuggable builds trace each loop to logcat for on-device model comparisons. Release builds log nothing.
         val trace = applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
-        val name = if (driver is LayaDriver) "laya" else "llm"
+        val name = when (driver) { is LayaDriver -> "laya"; is LiveDriver -> "live"; else -> "llm" }
         val started = SystemClock.elapsedRealtime()
-        val result = driver.session { AgentLoop().run(task.request, port, driver) { p ->
+        val loop = if (driver is LiveDriver) AgentLoop(maxActions = LiveDriver.MAX_ACTIONS) else AgentLoop()
+        val result = try { driver.session { loop.run(task.request, port, driver) { p ->
             if (trace) when (p) {
-                is Progress.Acting -> android.util.Log.d("BridgeLoop", "$name ${p.turn}. ${LoopPrompts.describe(p.control)} at ${SystemClock.elapsedRealtime() - started} ms")
-                is Progress.Verdict -> android.util.Log.d("BridgeLoop", "$name check ${p.accepted}: ${p.answer.replace('\n', ' ')}")
+                is Progress.Acting -> android.util.Log.d("BridgeLoop", "$name ${p.turn}. " +
+                    (if (driver is LiveDriver) "${p.control.op}" else LoopPrompts.describe(p.control)) + " at ${SystemClock.elapsedRealtime() - started} ms")
+                is Progress.Verdict -> android.util.Log.d("BridgeLoop", "$name check ${p.accepted}" +
+                    if (driver is LiveDriver) "" else ": ${p.answer.replace('\n', ' ')}")
                 else -> {}
             }
             report?.invoke(p)
-        } }
+        } } } catch (e: LiveDriver.Failure) {
+            // A fixed message, never an answer of the service.
+            LoopResult(Outcome.FAILED, emptyList(), emptyList(), e.message.orEmpty())
+        }
         if (trace) android.util.Log.d("BridgeLoop", "$name ${result.outcome} (${result.reason}) actions=${result.steps.size} " +
-            "total=${SystemClock.elapsedRealtime() - started} ms" + ((driver as? LayaDriver)?.let { " calls=${it.calls} model=${it.millis} ms load=${Laya.loadMillis} ms" } ?: ""))
+            "total=${SystemClock.elapsedRealtime() - started} ms" + ((driver as? LayaDriver)?.let { " calls=${it.calls} model=${it.millis} ms load=${Laya.loadMillis} ms" } ?: "") +
+            ((driver as? LiveDriver)?.let { " calls=${it.calls} model=${it.millis} ms" } ?: ""))
         val final = if (result.outcome == Outcome.DONE && current() == null)
             result.copy(outcome = Outcome.STOPPED, reason = "context lost") else result
         onLoopResult?.invoke(final)

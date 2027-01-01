@@ -100,7 +100,7 @@ function taskDetail(status: string, value: unknown): Args {
           : null,
   };
   if (!record(value)) return result;
-  if (inRange(value.steps, 12)) result.steps = value.steps;
+  if (inRange(value.steps, 30)) result.steps = value.steps;
   if (inRange(value.duration_ms, 180000))
     result.duration_ms = value.duration_ms;
   if (typeof value.reason === "string" && taskReasons.has(value.reason))

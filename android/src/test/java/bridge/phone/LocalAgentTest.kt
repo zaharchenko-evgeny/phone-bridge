@@ -54,7 +54,10 @@ class LocalAgentTest {
             assertEquals(Action.Timer(5), agent.ask(text, clock).second)
             assertNull(agent.ask(text, setOf(Capability.STATUS)).second)
         }
-        for (text in listOf("Не ставь таймер на 5 минут", "Таймер на 6 минут", "Таймер на 5 секунд", "5", "Таймер на 5 минут и ещё один на 7 минут")) {
+        // The phone reads a plain duration itself. A model that answers another number is refused.
+        assertEquals(Action.Timer(6), agent.ask("Таймер на 6 минут", clock).second)
+        assertNull(validateLocal("Таймер на 6 минут", listOf(Proposal("set_timer", mapOf("minutes" to 5.0)))))
+        for (text in listOf("Не ставь таймер на 5 минут", "Таймер на 5 секунд", "5", "Таймер на 5 минут и ещё один на 7 минут")) {
             assertNull(agent.ask(text, clock).second)
         }
     }
@@ -107,5 +110,52 @@ class LocalAgentTest {
         assertNull(nav.copy(args = nav.args + ("package" to "other")).validate())
         assertNull(nav.copy(args = nav.args + ("lat" to "55.75")).validate())
         assertNull(status.copy(args = mapOf("extra" to false)).validate())
+    }
+
+    private class FakeLaya(val ready: Boolean) : LayaRuntime, Warmable {
+        var warmed = 0
+        override suspend fun available() = ready
+        override suspend fun warm() { warmed++ }
+        override suspend fun logits(rows: List<LayaRow>) = error("not used")
+        override val tokenizer: LayaTokenizer get() = error("not used")
+    }
+    private val clock = ScreenTarget("com.clock", "Clock")
+    private val chat = ScreenTarget("com.chat", "Chat")
+    private fun liveFor(vararg on: ScreenTarget) = object : LiveAccess {
+        override fun configured() = on.isNotEmpty()
+        override fun driver(target: ScreenTarget) = if (target in on) LiveDriver("sk-test", "m", target.label) else null
+    }
+
+    @Test fun layaAloneRunsScreenTasksAndPlainRequestsWithoutALanguageModel() = runBlocking {
+        val missing = Fake(false) { error("must stay idle") }
+        val laya = FakeLaya(true)
+        val agent = LocalAgent(missing, missing, true, laya)
+        assertEquals(Availability.LAYA, agent.availability())
+        assertTrue(agent.availability().ready)
+        assertTrue(agent.driver(clock) is LayaDriver)
+        agent.warm(clock)
+        assertEquals(1, laya.warmed)
+        val all = Capability.entries.toSet()
+        assertEquals(Action.Timer(5), agent.ask("Set a timer for five minutes", all).second)
+        assertEquals(Action.Navigate(48.137, 11.575), agent.ask("Navigate to 48.137, 11.575", all).second)
+        assertEquals(Action.Status, agent.ask("Show device status", all).second)
+        assertNull(agent.ask("Navigate to 98.137, 11.575", all).second)
+        assertNull(agent.ask("Do not navigate to 48.137, 11.575", all).second)
+        assertNull(agent.ask("Navigate to 48.137, 11.575", setOf(Capability.STATUS)).second)
+    }
+
+    @Test fun cloudModelWorksOnlyInAppsWithLiveOn() = runBlocking {
+        val missing = Fake(false) { error("must stay idle") }
+        val laya = FakeLaya(true)
+        val agent = LocalAgent(missing, missing, true, laya, liveFor(chat))
+        assertTrue(agent.driver(chat) is LiveDriver)
+        assertTrue(agent.driver(clock) is LayaDriver)
+        agent.warm(chat)
+        assertEquals(0, laya.warmed)
+        // No key or no app: nothing ever reaches the cloud driver, even without a local model.
+        assertNull(LocalAgent(missing, missing, true, null, liveFor()).driver(chat))
+        assertNull(LocalAgent(missing, missing, true, null, liveFor(chat)).driver(clock))
+        assertEquals(Availability.INSTALL, LocalAgent(missing, missing, true, null, liveFor()).availability())
+        assertEquals(Availability.LIVE, LocalAgent(missing, missing, true, null, liveFor(chat)).availability())
     }
 }

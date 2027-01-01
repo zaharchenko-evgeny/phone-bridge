@@ -258,7 +258,7 @@ function taskDetail(status, value) {
     goal_achieved: record(value) && status === "completed" && value.goal_achieved === true ? true : record(value) && status === "failed" && value.goal_achieved === false ? false : null
   };
   if (!record(value)) return result;
-  if (inRange(value.steps, 12)) result.steps = value.steps;
+  if (inRange(value.steps, 30)) result.steps = value.steps;
   if (inRange(value.duration_ms, 18e4))
     result.duration_ms = value.duration_ms;
   if (typeof value.reason === "string" && taskReasons.has(value.reason))

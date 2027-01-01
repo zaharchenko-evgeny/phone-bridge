@@ -46,7 +46,21 @@ class ScreenApps(private val context: Context) {
     fun targets() = if (ScreenService.ready) installed().filter(::approved) else emptyList()
     fun set(target: ScreenTarget, on: Boolean): Boolean {
         val stamp = if (on) identity(target.key) ?: return false else null
-        if (!prefs.edit().putString(target.key, stamp).commit()) return false
+        // Turning screen access off also turns Live off, so allowing the app again starts local.
+        if (!prefs.edit().putString(target.key, stamp).apply { if (!on) remove(LIVE + target.key) }.commit()) return false
+        if (!on) ScreenService.stopFor(target.key)
+        return true
+    }
+    /** Whether the cloud model may work in this app. Pinned to the installed app like the approval itself. */
+    fun live(target: ScreenTarget): Boolean {
+        val stored = prefs.getString(LIVE + target.key, null) ?: return false
+        return approved(target) && stored == identity(target.key)
+    }
+    fun setLive(target: ScreenTarget, on: Boolean): Boolean {
+        if (on && !approved(target)) return false
+        val stamp = if (on) identity(target.key) ?: return false else null
+        if (!prefs.edit().putString(LIVE + target.key, stamp).commit()) return false
+        // A running task keeps the driver it started with, so stop it.
         if (!on) ScreenService.stopFor(target.key)
         return true
     }
@@ -59,6 +73,7 @@ class ScreenApps(private val context: Context) {
     }
 
     companion object {
+        private const val LIVE = "live:"
         val SENSITIVE = setOf("com.android.settings", "com.android.systemui", "com.android.permissioncontroller",
             "com.google.android.permissioncontroller", "com.android.packageinstaller", "com.google.android.packageinstaller",
             "com.android.stk", "com.android.phone", "com.android.dialer", "com.google.android.dialer", "com.android.emergency",

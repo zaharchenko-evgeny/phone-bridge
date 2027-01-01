@@ -213,4 +213,82 @@ class AgentLoopTest {
         assertEquals("2. Tap Start", plan[1])
         assertTrue(LoopPrompts.cleanPlan(null).isEmpty())
     }
+
+    /** A driver that plays fixed decisions, to test the loop alone. */
+    private class Fixed(vararg val answers: Decision, override val checksEachStep: Boolean = false) : Driver {
+        val notes = mutableListOf<String?>()
+        var turn = 0
+        override suspend fun plan(request: String, o: Observation) = request to emptyList<String>()
+        override suspend fun next(goal: String, plan: List<String>, steps: List<Step>, o: Observation, note: String?, doneRejected: Boolean): Decision {
+            notes.add(note)
+            return answers.getOrElse(turn++) { Decision.GiveUp }
+        }
+        override suspend fun verify(request: String, o: Observation, start: Observation, steps: List<Step>, progress: (Progress) -> Unit) = true
+    }
+
+    @Test fun batchStopsWhenTheNextControlIsGone() = runBlocking {
+        val clock = FakeClock()
+        // Each item is offered again, unselected, when its turn comes, so the whole batch runs.
+        val driver = Fixed(Decision.Act(listOf(Move(3), Move(2), Move(3))), Decision.Reached)
+        assertEquals(Outcome.DONE, AgentLoop().run("go", clock, driver).outcome)
+        assertEquals(listOf("Stopwatch", "Timer", "Stopwatch"), clock.performed.map { it.label })
+        val other = FakeClock()
+        val late = Fixed(Decision.Act(listOf(Move(3), Move(1))), Decision.Reached)
+        AgentLoop().run("go", other, late)
+        // Alarm was "selected" on the menu the model saw. That item is gone after the first tap.
+        assertEquals(listOf("Stopwatch"), other.performed.map { it.label })
+        assertTrue(late.notes[1]!!.contains("did not run"))
+    }
+
+    @Test fun oneBadNumberRejectsTheWholeBatch() = runBlocking {
+        val clock = FakeClock()
+        val result = AgentLoop().run("go", clock, Fixed(Decision.Act(listOf(Move(3), Move(99))), Decision.Act(emptyList()), Decision.Reached))
+        assertEquals(Outcome.DONE, result.outcome)
+        assertTrue(clock.performed.isEmpty())
+    }
+
+    @Test fun batchCannotPassTheActionLimit() = runBlocking {
+        val clock = FakeClock()
+        val result = AgentLoop(maxActions = 1).run("go", clock, Fixed(Decision.Act(listOf(Move(3), Move(2)))))
+        assertEquals(Outcome.LIMIT, result.outcome)
+        assertEquals(1, clock.performed.size)
+    }
+
+    @Test fun screenThatChangedWhileChoosingIsReadAgain() = runBlocking {
+        val clock = FakeClock()
+        var moved = false
+        val port = object : ScreenPort by clock {
+            override suspend fun perform(number: Int, seen: Observation): Boolean? {
+                if (!moved) { moved = true; clock.tab = "Timer" }
+                return clock.perform(number, seen)
+            }
+        }
+        val driver = Fixed(Decision.Choose(3), Decision.Choose(3), Decision.Reached)
+        assertEquals(Outcome.DONE, AgentLoop().run("go", port, driver).outcome)
+        assertEquals(listOf("Stopwatch"), clock.performed.map { it.label })
+        assertTrue(driver.notes[1]!!.contains("did not run"))
+    }
+
+    @Test fun screenThatNeverHoldsStillOrDeniesIsStopped() = runBlocking {
+        var n = 0
+        val restless = object : ScreenPort {
+            override suspend fun observe() = Observation(listOf(Control(Operation.TAP, "Go")), listOf("${n++}"))
+            override suspend fun perform(number: Int, seen: Observation): Boolean? = null
+        }
+        val many = Array<Decision>(20) { Decision.Choose(1) }
+        assertEquals("denied before action", AgentLoop().run("go", restless, Fixed(*many)).reason)
+        assertTrue(n < 10)
+        val denied = object : ScreenPort by FakeClock() { override suspend fun perform(number: Int, seen: Observation): Boolean? = null }
+        val once = Fixed(*many)
+        assertEquals("denied before action", AgentLoop().run("go", denied, once).reason)
+        assertEquals(1, once.turn)
+    }
+
+    @Test fun localPortRefusesTextWrittenByTheModel() = runBlocking {
+        val port = object : ScreenPort {
+            override suspend fun observe() = Observation(listOf(Control(Operation.TYPE, "Search", text = "Bach")), emptyList())
+            override suspend fun perform(number: Int, seen: Observation): Boolean? = error("must not run")
+        }
+        assertEquals(Outcome.STOPPED, AgentLoop().run("find Bach", port, Fixed(Decision.Act(listOf(Move(1, "other"))))).outcome)
+    }
 }

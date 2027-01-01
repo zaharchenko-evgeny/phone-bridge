@@ -5,4 +5,4 @@
     android:accessibilityFlags="flagReportViewIds|flagIncludeNotImportantViews"
     android:packageNames="bridge.phone"
     android:canRetrieveWindowContent="true"
-    android:notificationTimeout="80" />
+    android:notificationTimeout="20" />
